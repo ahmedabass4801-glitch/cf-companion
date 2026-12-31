@@ -436,9 +436,12 @@ function renderTodoList() {
   const shown = base.filter(p => !filter.band || String(bandOf(p)) === filter.band);
   let html = bandChips(base);
   if (!shown.length) {
-    const empty = base.length
-      ? ['Nothing in this band', 'Pick another band, or All.', '<button type="button" data-clear="1">Clear filters</button>']
-      : [todo.emptyTitle, todo.emptyText, todo.emptyAction || ''];
+    const clearBtn = '<button type="button" data-clear="1">Clear filters</button>';
+    const empty = !todo.rows.length
+      ? [todo.emptyTitle, todo.emptyText, todo.emptyAction || '']
+      : base.length
+        ? ['Nothing in this band', 'Pick another band, or All.', clearBtn]
+        : ['Nothing matches these filters', 'Clear the search or the tag and try again.', clearBtn];
     el.innerHTML = html + `<div class="emptybox"><b>${empty[0]}</b><p>${empty[1]}</p>${empty[2]}</div>`;
     return;
   }
