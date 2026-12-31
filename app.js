@@ -1,10 +1,12 @@
 'use strict';
+/* Codeforces Companion - one page, no build step, no libraries, no backend. */
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const canFile = 'showSaveFilePicker' in window;
 const types = [{ description: 'Data file', accept: { 'application/json': ['.json'] } }];
 const blank = () => ({ app: 'cf-companion', me: '', friends: [], users: {}, general: [] });
-let data = null, file = null, error = '', filter = {}, busy = false, writing = Promise.resolve();
+const RATING_TTL = 30 * 60e3; // refresh the rating history at most twice an hour
+let data = null, file = null, error = '', filter = {}, filtersOpen = false, busy = false, writing = Promise.resolve();
 
 /* ---------- storage: the file handle (or, without file support, the data) lives in IndexedDB ---------- */
 function idb(mode, fn) {
@@ -41,7 +43,7 @@ async function useFile(handle) {
   await put('file', handle);
   await save(); start();
 }
-function start() { error = ''; render(true); sync(); setInterval(sync, 300000); }
+function start() { error = ''; render(true); sync(); setInterval(sync, 60000); }
 
 /* ---------- Codeforces ---------- */
 let lastCall = 0;
@@ -53,58 +55,340 @@ async function api(method, params) {
   if (json.status !== 'OK') throw new Error(json.comment);
   return json.result;
 }
-async function update(handle) {
-  let u = data.users[handle] ||= { last: 0, s: {}, f: {} };
-  let subs = await api('user.status', u.last ? { handle, from: 1, count: 100 } : { handle });
-  if (u.last && subs.length === 100 && subs[99].id > u.last) subs = await api('user.status', { handle });
+/* File one batch of submissions into solved / failed, and remember when each problem was first solved.
+   The dates are new and optional: a data file saved by the old app simply has none yet. */
+function absorb(u, subs) {
   let max = u.last, testing = Infinity;
   for (const x of subs) {
     if (!x.verdict || x.verdict === 'TESTING') { testing = Math.min(testing, x.id); continue; }
     max = Math.max(max, x.id);
     const p = x.problem;
-    if (p.contestId) u[x.verdict === 'OK' ? 's' : 'f'][`${p.contestId}/${p.index}`] = [p.name, p.rating || 0, p.tags || []];
+    if (!p.contestId) continue; // problemset-only submissions have no problem link to show
+    const k = `${p.contestId}/${p.index}`, rec = [p.name, p.rating || 0, p.tags || []];
+    if (x.verdict === 'OK') {
+      u.s[k] = rec;
+      u.t ||= {};
+      const ts = x.creationTimeSeconds || 0;
+      if (ts && (!u.t[k] || ts < u.t[k])) u.t[k] = ts;
+    } else if (!u.s[k]) u.f[k] = rec;
   }
   u.last = Math.min(max, testing - 1);
+}
+/* One full pull, once per handle, to date the problems an older data file already holds.
+   It only reads dates: solved / failed are never rewritten here. */
+async function backfill(u, handle) {
+  if (u.bt) return;
+  if (u.btf && Date.now() - u.btf < 6 * 3600e3) return; // a failed pull is retried after six hours
+  try {
+    const subs = await api('user.status', { handle });
+    u.t ||= {};
+    for (const x of subs) {
+      if (x.verdict !== 'OK' || !x.problem.contestId) continue;
+      const k = `${x.problem.contestId}/${x.problem.index}`, ts = x.creationTimeSeconds || 0;
+      if (u.s[k] && ts && (!u.t[k] || ts < u.t[k])) u.t[k] = ts;
+    }
+    u.bt = 1; delete u.btf;
+  } catch (e) { u.btf = Date.now(); }
+}
+/* Contest history, for the rating, its last change and the sparkline. */
+async function rating(u, handle) {
+  u.rt = Date.now();
+  try {
+    u.r = (await api('user.rating', { handle })).map(x => [x.ratingUpdateTimeSeconds, x.newRating]);
+  } catch (e) { u.r ||= []; }
+}
+async function update(handle) {
+  const fresh = !data.users[handle] || !data.users[handle].last;
+  let u = data.users[handle] ||= { last: 0, s: {}, f: {} };
+  let subs = await api('user.status', u.last ? { handle, from: 1, count: 100 } : { handle });
+  if (u.last && subs.length === 100 && subs[99].id > u.last) subs = await api('user.status', { handle });
+  absorb(u, subs);
+  if (fresh) u.bt = 1; // that call was the full history
+  else await backfill(u, handle);
+  if (!u.r || Date.now() - (u.rt || 0) > RATING_TTL) await rating(u, handle);
+}
+/* a renamed handle 404s on user.status, but user.info still resolves it */
+async function rename(h) {
+  const [u] = await api('user.info', { handles: h });
+  if (!u || !u.handle || u.handle === h) return h;
+  if (data.users[h]) { data.users[u.handle] = data.users[h]; delete data.users[h]; }
+  if (data.me === h) data.me = u.handle;
+  data.friends = data.friends.map(f => f === h ? u.handle : f);
+  await save();
+  return u.handle;
 }
 async function sync() {
   if (busy || !data.me) return;
   busy = true; const errors = [];
-  for (const h of [data.me, ...data.friends]) {
-    try { await update(h); render(); } catch (e) { errors.push(`${h}: ${e.message}`); }
+  for (let h of [data.me, ...data.friends]) {
+    try { await update(h); render(); }
+    catch (e) {
+      let n = h;
+      try { n = await rename(h); } catch { }
+      if (n !== h) { try { await update(n); render(); continue; } catch (e2) { errors.push(`${n}: ${e2.message}`); continue; } }
+      errors.push(`${h}: ${e.message}`);
+    }
   }
   await save(); busy = false;
   error = errors.length ? 'Sync failed. ' + errors.join(' · ') : '';
   render();
 }
 
-/* ---------- lists are worked out from the submissions ---------- */
+/* ---------- reading the stored data ---------- */
 const user = h => data.users[h] || { s: {}, f: {} };
-function problems(who, unsolved) {
+const problems = (who, unsolved) => {
   const mine = user(data.me), u = user(who === 'me' ? data.me : who);
   const source = who === 'me' || unsolved ? u.f : u.s;
   const skip = unsolved ? u.s : mine.s;
   return Object.entries(source).filter(([k]) => !skip[k])
     .map(([k, [name, rating, tags]]) => ({ k, name, rating, tags, mine: unsolved && !!mine.s[k] }))
     .sort((a, b) => (a.rating || 1e9) - (b.rating || 1e9));
-}
-
-/* ---------- pages ---------- */
-const color = r => 'rc-' + (!r ? 'none' : r < 1200 ? 'gray' : r < 1400 ? 'green' : r < 1600 ? 'cyan' : r < 1900 ? 'blue' : r < 2100 ? 'violet' : r < 2400 ? 'orange' : 'red');
-function row(p) {
+};
+const ratingOf = h => { const r = user(h).r; return r && r.length ? r[r.length - 1][1] : 0; };
+const maxRatingOf = h => { const r = user(h).r; return r && r.length ? Math.max(...r.map(x => x[1])) : 0; };
+const band = r => !r ? 'none' : r < 1200 ? 'gray' : r < 1400 ? 'green' : r < 1600 ? 'cyan' : r < 1900 ? 'blue' : r < 2100 ? 'violet' : r < 2400 ? 'orange' : 'red';
+const color = r => 'rc-' + band(r);
+const tint = r => 'c' + band(r);
+const RANKS = [[3000, 'legendary grandmaster'], [2600, 'international grandmaster'], [2400, 'grandmaster'],
+  [2300, 'international master'], [2100, 'master'], [1900, 'candidate master'], [1600, 'expert'],
+  [1400, 'specialist'], [1200, 'pupil'], [0, 'newbie']];
+const rankOf = r => { if (!r) return 'unrated'; const hit = RANKS.find(([min]) => r >= min); return hit ? hit[1] : 'unrated'; };
+const url = p => {
   const [c, i] = p.k.split('/');
-  const url = `https://codeforces.com/${c >= 100000 ? 'gym' : 'contest'}/${c}/problem/${encodeURIComponent(i)}`;
-  return `<div class="row"><div><a class="prob ${color(p.rating)}" href="${url}" target="_blank" rel="noopener"><i>${p.rating || '—'}</i><span>${esc(c + i + '  ' + p.name)}</span></a>`
-    + (p.mine ? '<span class="mine">Solved by you</span>' : '')
-    + `<span class="tags">${p.tags.map(t => `<em>${esc(t)}</em>`).join('')}</span></div></div>`;
-}
-const tab = (href, on, label) => `<a class="${on ? 'on' : ''}" href="${href}">${esc(label)}</a>`;
+  return `https://codeforces.com/${+c >= 100000 ? 'gym' : 'contest'}/${c}/problem/${encodeURIComponent(i)}`;
+};
 
+/* days are the reader's own days, so a solve at 1am counts for the day he was awake in */
+const dateKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const dayKey = ts => dateKey(new Date(ts * 1000));
+function daily(h) {
+  const out = {};
+  for (const k in (user(h).t || {})) { const d = dayKey(user(h).t[k]); out[d] = (out[d] || 0) + 1; }
+  return out;
+}
+function streakOf(days) {
+  const d = new Date(), key = dateKey(d);
+  let n = 0;
+  if (!days[key]) d.setDate(d.getDate() - 1); // today is not over yet
+  while (days[dateKey(d)]) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+const monthKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+const countMonth = (days, d) => Object.entries(days).filter(([k]) => k.startsWith(monthKey(d))).reduce((n, [, v]) => n + v, 0);
+const countDay = (days, d) => days[dateKey(d)] || 0;
+const when = ts => {
+  const a = new Date(ts * 1000), b = new Date();
+  const days = Math.round((new Date(b.getFullYear(), b.getMonth(), b.getDate()) - new Date(a.getFullYear(), a.getMonth(), a.getDate())) / 864e5);
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  if (days < 7) return days + ' days ago';
+  return a.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+};
+
+/* ---------- Next up: one rule, written under the card ---------- */
+function nextUp() {
+  const u = mine(), r = ratingOf(data.me) || 1200, target = r + 100;
+  const failed = Object.entries(u.f).filter(([k]) => !u.s[k])
+    .map(([k, [name, rating, tags]]) => ({ k, name, rating, tags, tried: true }));
+  const pool = failed.length ? failed : missed().map(p => ({ ...p, tried: false }));
+  return pool.map(p => ({ ...p, gap: p.rating ? Math.abs(p.rating - target) : Infinity }))
+    .sort((a, b) => a.gap - b.gap || (a.rating || 1e9) - (b.rating || 1e9));
+}
+function bandProgress(rating) {
+  const u = mine(), b = Math.floor(rating / 100) * 100, keys = new Set([...Object.keys(u.s), ...Object.keys(u.f)]);
+  let solved = 0, touched = 0;
+  for (const k of keys) {
+    const rr = (u.s[k] || u.f[k])[1];
+    if (rr && Math.floor(rr / 100) * 100 === b) { touched++; if (u.s[k]) solved++; }
+  }
+  return { b, solved, touched };
+}
+function missed() {
+  const meS = mine().s, meF = mine().f, r = ratingOf(data.me), seen = new Map();
+  for (const h of data.friends) {
+    for (const [k, [name, rating, tags]] of Object.entries(user(h).f)) {
+      if (meS[k] || meF[k]) continue;                       // you solved it or already tried it
+      if (!rating) continue;                                // no rating to compare against
+      if (r && Math.abs(rating - r) > 200) continue;         // at your level
+      const e = seen.get(k) || { k, name, rating, tags, by: [] };
+      e.by.push(h); seen.set(k, e);
+    }
+  }
+  return [...seen.values()].sort((a, b) => (a.rating || 1e9) - (b.rating || 1e9) || b.by.length - a.by.length);
+}
+const mine = () => user(data.me);
+
+/* ---------- small pieces of markup ---------- */
+const probLink = p => `<a class="prob ${color(p.rating)}" data-k="${esc(p.k)}" href="${url(p)}" target="_blank" rel="noopener"><i>${p.rating || '—'}</i><span>${esc(p.k.replace('/', '') + '  ' + p.name)}</span></a>`;
+const row = p => `<div class="row"><div>${probLink(p)}${p.mine ? '<span class="mine">Solved by you</span>' : ''}<span class="tags">${p.tags.map(t => `<em>${esc(t)}</em>`).join('')}</span></div></div>`;
+const tab = (href, on, label) => `<a class="${on ? 'on' : ''}" href="${href}">${esc(label)}</a>`;
+const bar = (label, n, max, cls, wide) => `<div class="brow${wide ? ' tagrow' : ''}"><span class="blab${wide ? ' tag' : ''}">${esc(label)}</span>`
+  + `<span class="btrack"><i class="bfill ${cls}" style="width:${max ? (n / max * 100).toFixed(1) : 0}%"></i></span><span class="bnum">${n}</span></div>`;
+
+/* ---------- the dashboard ---------- */
+function nextUpCard() {
+  const list = nextUp();
+  if (!list.length) {
+    return `<div class="card lead"><p class="eyebrow">Next up</p><p class="ptitle">Nothing waiting</p>
+      <p class="why">You have solved every problem you failed. Follow someone, or keep your own list going.</p>
+      <a class="go" href="#todo/me">Open TODO lists</a></div>`;
+  }
+  const p = list[0], r = ratingOf(data.me), bp = p.rating ? bandProgress(p.rating) : null;
+  const why = [];
+  if (p.rating && r) why.push(`<b>${p.rating > r ? '+' : ''}${p.rating - r} ${p.rating > r ? 'over' : 'under'} your rating</b>`);
+  else if (p.rating) why.push(`<b>rated ${p.rating}</b>`);
+  why.push(p.tried ? 'you tried it and it has not passed yet' : 'failed by someone you follow, never tried by you');
+  if (bp && bp.touched > 1) why.push(`you have solved <b>${bp.solved} of the ${bp.touched}</b> you have touched in the ${bp.b} band`);
+  const alts = list.slice(1, 3).map(a => `<a class="alt" data-k="${esc(a.k)}" href="${url(a)}" target="_blank" rel="noopener"><i class="rating ${tint(a.rating)}">${a.rating || '—'}</i>${esc(a.k.replace('/', '') + ' ' + a.name)}</a>`).join('');
+  return `<div class="card lead">
+    <p class="eyebrow">Next up</p>
+    <p class="ptitle"><i class="${tint(p.rating)}">${p.rating || '—'}</i> <span>${esc(p.k.replace('/', '') + ' ' + p.name)}</span></p>
+    <p class="why">${why.join(', ')}.</p>
+    <a class="go" data-k="${esc(p.k)}" href="${url(p)}" target="_blank" rel="noopener">Open problem</a>
+    ${alts}
+    <p class="rule">Rule: of the problems you failed and have not solved, the one closest to ${r ? r + 100 : 1200} (your rating + 100) comes first.</p>
+  </div>`;
+}
+function solvedTile() {
+  const u = mine(), total = Object.keys(u.s).length, days = daily(data.me), now = new Date();
+  const week = [];
+  for (let i = 6; i >= 0; i--) { const d = new Date(now); d.setDate(d.getDate() - i); week.push({ d, n: countDay(days, d) }); }
+  const top = Math.max(1, ...week.map(w => w.n));
+  const month = countMonth(days, now), today = countDay(days, now);
+  const dated = Object.keys(u.t || {}).length > 0;
+  const sub = dated || !total ? `${month} this month · ${today} today` : 'dating your history…';
+  return `<div class="card tile">
+    <p class="eyebrow">Solved</p>
+    <p class="big num">${total}</p>
+    <p class="sub">${sub}</p>
+    <div class="weeklab">last 7 days</div>
+    <div class="week">${week.map(w => `<span class="wbar${w.n ? ' up' : ''}" title="${dateKey(w.d)}: ${w.n} solved"><b>${w.n || ''}</b><i style="height:${Math.round(4 + (w.n / top) * 22)}px"></i><em>${'SMTWTFS'[w.d.getDay()]}</em></span>`).join('')}</div>
+  </div>`;
+}
+function ratingTile() {
+  const hist = user(data.me).r || [], cur = hist.length ? hist[hist.length - 1][1] : 0;
+  const prev = hist.length > 1 ? hist[hist.length - 2][1] : null;
+  const delta = prev == null ? null : cur - prev;
+  const next = RANKS.map(([min]) => min).filter(min => min > cur).sort((a, b) => a - b)[0];
+  const toNext = next ? `${next - cur} to ${rankOf(next)}` : 'top rank';
+  let spark = '<p class="sub" style="margin-top:auto">No rated contests yet.</p>';
+  if (hist.length > 1) {
+    const vals = hist.map(x => x[1]), lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1;
+    const pt = i => [i / (vals.length - 1) * 240, 60 - (vals[i] - lo) / span * 56];
+    const pts = vals.map((v, i) => pt(i).map(n => n.toFixed(1)).join(','));
+    spark = `<svg class="spark" viewBox="0 0 240 64" preserveAspectRatio="none" role="img" aria-label="rating history">
+      <polygon points="0,64 ${pts.join(' ')} 240,64" fill="rgba(91,140,255,.16)"></polygon>
+      <polyline points="${pts.join(' ')}" fill="none" stroke="#5b8cff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></polyline>
+    </svg>
+    <div class="target"><span>${lo}</span><span>${hist.length} contest${hist.length === 1 ? '' : 's'}</span></div>`;
+  }
+  return `<div class="card tile">
+    <p class="eyebrow">Rating</p>
+    <p class="big num ${tint(cur)}">${cur || '—'}</p>
+    <p class="sub">${delta == null ? rankOf(cur) : `${delta >= 0 ? '+' : ''}${delta} last round · ${toNext}`}</p>
+    ${spark}
+  </div>`;
+}
+function byDifficulty() {
+  const u = mine(), counts = new Map();
+  for (const k in u.s) { const r = u.s[k][1] || 0, b = r ? Math.floor(r / 100) * 100 : 0; counts.set(b, (counts.get(b) || 0) + 1); }
+  const keys = [...counts.keys()].sort((a, b) => a - b), max = Math.max(1, ...counts.values());
+  const total = [...counts.values()].reduce((a, b) => a + b, 0);
+  if (!keys.length) return `<section class="panel"><h2>Solved by difficulty</h2><div class="body"><p class="empty">Nothing solved yet.</p></div></section>`;
+  return `<section class="panel"><h2>Solved by difficulty <span>${total} total</span></h2><div class="body">
+    ${keys.map(b => bar(b ? String(b) : 'unrated', counts.get(b), max, 'bfill ' + tint(b))).join('')}</div></section>`;
+}
+function activityPanel() {
+  const days = daily(data.me), now = new Date();
+  const dow = (now.getDay() + 6) % 7;                     // 0 = Monday
+  const end = new Date(now); end.setDate(end.getDate() + (6 - dow));
+  const start = new Date(end); start.setDate(start.getDate() - 7 * 16 + 1);
+  const cols = [];
+  const d = new Date(start);
+  while (d <= end) {
+    const cells = [];
+    for (let i = 0; i < 7; i++) {
+      const k = dateKey(d), n = days[k] || 0, future = d > now;
+      const lvl = future ? ' future' : n >= 6 ? ' l3' : n >= 3 ? ' l2' : n >= 1 ? ' l1' : '';
+      cells.push(`<i class="cell${lvl}" title="${k}: ${n} solved"></i>`);
+      d.setDate(d.getDate() + 1);
+    }
+    cols.push(`<div class="hcol">${cells.join('')}</div>`);
+  }
+  const active = Object.values(days).filter(n => n > 0).length;
+  const best = Math.max(0, ...Object.values(days));
+  return `<section class="panel"><h2>Activity <span>last 16 weeks</span></h2><div class="body">
+    <div class="heat">${cols.join('')}</div>
+    <div class="actstats">
+      <div><b class="num">${streakOf(days)}</b><span>day streak</span></div>
+      <div><b class="num">${best}</b><span>best day</span></div>
+      <div><b class="num">${active}</b><span>active days</span></div>
+      <div><b class="num">${Object.keys(mine().s).length}</b><span>solved</span></div>
+    </div>
+    <div class="heat-foot"><span>${countMonth(days, now)} solved this month</span>
+      <span class="legend">less <i style="background:#232a33"></i><i style="background:#26406e"></i><i style="background:#3a63b8"></i><i style="background:#5b8cff"></i> more</span></div>
+  </div></section>`;
+}
+function tagPanel() {
+  const u = mine(), counts = new Map();
+  for (const k in u.s) for (const t of (u.s[k][2] || [])) counts.set(t, (counts.get(t) || 0) + 1);
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8);
+  if (!top.length) return `<section class="panel"><h2>Your tags</h2><div class="body"><p class="empty">Nothing tagged yet.</p></div></section>`;
+  const max = top[0][1];
+  const common = [...counts.entries()].filter(([, n]) => n >= 3);
+  const weak = (common.length ? common : [...counts.entries()]).sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))[0];
+  return `<section class="panel"><h2>Your tags <span>weakest: ${esc(weak[0])} · ${weak[1]}</span></h2><div class="body">
+    ${top.map(([t, n]) => bar(t, n, max, 'bfill acc', true)).join('')}</div></section>`;
+}
+function followedPanel() {
+  if (!data.friends.length) return `<section class="panel"><h2>Followed</h2><div class="body"><p class="empty">Nobody yet. <a href="#followed">Follow a handle</a> to compare.</p></div></section>`;
+  const my = Object.keys(mine().s).length;
+  return `<section class="panel"><h2>Followed <span>${data.friends.length} account${data.friends.length === 1 ? '' : 's'}</span></h2><div class="body">
+    ${data.friends.map(h => {
+      const n = Object.keys(user(h).s).length, d = n - my, r = ratingOf(h);
+      return `<a class="frow" href="#todo/${esc(h)}">
+        <span class="fwho"><b>${esc(h)}</b><em class="${tint(r)}">${rankOf(r)}${r ? ' ' + r : ''}</em></span>
+        <span class="fstats">
+          <span class="fnum"><b>${n}</b><em>solved</em></span>
+          <span class="fnum ${d >= 0 ? 'ahead' : 'behind'}"><b>${d >= 0 ? '+' : ''}${d}</b><em>vs you</em></span>
+          <span class="fnum"><b>${streakOf(daily(h))}</b><em>streak</em></span>
+        </span></a>`;
+    }).join('')}</div></section>`;
+}
+function missedPanel() {
+  const list = missed(), show = list.slice(0, 8), r = ratingOf(data.me);
+  const head = `<section class="panel"><h2>They failed, you haven't tried <span>${r ? 'at your level' : 'all ratings'}</span></h2><div class="body">`;
+  if (!list.length) return head + `<p class="empty">Nothing here yet: every problem your friends failed is one you have tried.</p></div></section>`;
+  return head + show.map(p => `<a class="prow" data-k="${esc(p.k)}" href="${url(p)}" target="_blank" rel="noopener"><i class="rating ${tint(p.rating)}">${p.rating || '—'}</i>
+    <span class="pname">${esc(p.k.replace('/', '') + ' ' + p.name)}</span>
+    <span class="pwho">failed by ${esc(p.by.join(', '))}</span></a>`).join('')
+    + (list.length > show.length ? `<p class="empty">${list.length - show.length} more in the same range.</p>` : '')
+    + `</div></section>`;
+}
+function recentPanel() {
+  const u = mine();
+  const rows = Object.entries(u.t || {}).filter(([k]) => u.s[k])
+    .map(([k, ts]) => ({ k, ts, name: u.s[k][0], rating: u.s[k][1], tags: u.s[k][2] }))
+    .sort((a, b) => b.ts - a.ts).slice(0, 6);
+  if (!rows.length) return `<section class="panel"><h2>Recent solves</h2><div class="body"><p class="empty">No dated solves yet. The first sync dates your history.</p></div></section>`;
+  return `<section class="panel"><h2>Recent solves <span>${rows.length ? when(rows[0].ts) : ''}</span></h2><div class="body">
+    <ul class="timeline">${rows.map(p => `<li class="ev-solved"><time>${when(p.ts)}</time><a class="rrow" data-k="${esc(p.k)}" href="${url(p)}" target="_blank" rel="noopener">
+      <i class="rating ${tint(p.rating)}">${p.rating || '—'}</i><span class="rname">${esc(p.k.replace('/', '') + ' ' + p.name)}</span></a></li>`).join('')}</ul>
+  </div></section>`;
+}
+function dashboard() {
+  return `<section class="hero">${nextUpCard()}${solvedTile()}${ratingTile()}</section>
+    <div class="grid">${byDifficulty()}${activityPanel()}${tagPanel()}${followedPanel()}${missedPanel()}${recentPanel()}</div>`;
+}
+
+/* ---------- TODO lists ---------- */
 function todoPage(who, unsolved) {
   let html = '<h1>TODO lists</h1><div class="tabs">' + tab('#todo/me', who === 'me', 'My TODO')
     + data.friends.map(h => tab('#todo/' + h, who === h, h)).join('') + tab('#todo/general', who === 'general', 'General list') + '</div>';
   if (who === 'general') {
     return html + `<form id="add" class="filters"><input name="title" placeholder="Title" required><input name="url" type="url" placeholder="Link" required><button>Add</button></form>`
-      + data.general.map(g => `<div class="row"><a class="linkitem" href="${/^https?:/i.test(g.url) ? esc(g.url) : '#'}" target="_blank" rel="noopener">${esc(g.title)}</a></div>`).join('');
+      + data.general.map(g => `<div class="row"><a class="linkitem" href="${/^https?:/i.test(g.url) ? esc(g.url) : '#'}" target="_blank" rel="noopener">${esc(g.title)}</a></div>`).join('')
+      + (data.general.length ? '' : '<p class="empty">Nothing here yet. Add a problem or a link by hand.</p>');
   }
   if (who !== 'me') {
     html += `<h2>${esc(who)}</h2><div class="tabs">` + tab('#todo/' + who, !unsolved, 'Solved ' + problems(who, false).length)
@@ -114,27 +398,68 @@ function todoPage(who, unsolved) {
   const tags = [...new Set(all.flatMap(p => p.tags))].sort();
   const list = all.filter(p => (!f.find || (p.k.replace('/', '') + ' ' + p.name).toLowerCase().includes(f.find.toLowerCase()))
     && (!f.min || p.rating >= +f.min) && (!f.max || (p.rating && p.rating <= +f.max)) && (!f.tag || p.tags.includes(f.tag)));
-  return html + `<form id="filter" class="filters"><input name="find" placeholder="Name or ID" value="${esc(f.find)}">
+  const active = ['find', 'min', 'max', 'tag'].filter(k => f[k]).length;
+  return html + `<button type="button" class="filter-toggle" data-act="filters">Filters${active ? ' · ' + active : ''}</button>
+    <form id="filter" class="filters${filtersOpen ? ' open' : ''}"><input name="find" placeholder="Name or ID" value="${esc(f.find)}">
     <input name="min" type="number" step="100" placeholder="Min rating" value="${esc(f.min)}"><input name="max" type="number" step="100" placeholder="Max rating" value="${esc(f.max)}">
     <select name="tag"><option value="">All tags</option>${tags.map(t => `<option ${t === f.tag ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select><button>Filter</button></form>`
     + (list.map(row).join('') || '<p class="empty">No problems here.</p>');
 }
+
+/* ---------- followed accounts ---------- */
 function followedPage() {
-  return '<h1>Followed accounts</h1><form id="follow" class="filters"><input name="handle" placeholder="Codeforces handle" required><button class="primary">Follow</button></form>'
-    + data.friends.map(h => `<section class="card"><div class="row"><a href="#todo/${esc(h)}">${esc(h)}</a><button class="ghost danger" data-unfollow="${esc(h)}">Unfollow</button></div></section>`).join('');
-}
-function dashboard() {
-  const tile = (n, label) => `<div class="tile"><b>${n}</b><span>${esc(label)}</span></div>`;
-  return '<h1>Dashboard</h1><div class="tiles">' + tile(Object.keys(user(data.me).s).length, 'Solved by you')
-    + tile(problems('me').length, 'In My TODO') + tile(data.friends.length, 'Followed') + '</div>'
-    + (canFile ? `<small>Saved in ${esc(file.name)} on your device.</small>`
-      : '<p><button data-act="export">Export data</button> <button data-act="import">Import data</button></p><small>Saved inside this browser. Clearing browser data deletes it, so export a copy.</small>');
+  const my = Object.keys(mine().s).length;
+  const table = data.friends.map(h => {
+    const n = Object.keys(user(h).s).length, d = n - my, r = ratingOf(h), u = user(h);
+    return `<div class="frow wide">
+      <a class="fwho" href="#todo/${esc(h)}"><b>${esc(h)}</b><em class="${tint(r)}">${rankOf(r)}${r ? ' ' + r : ''}${maxRatingOf(h) > r ? ' · max ' + maxRatingOf(h) : ''}</em></a>
+      <span class="fstats">
+        <span class="fnum"><b>${n}</b><em>solved</em></span>
+        <span class="fnum ${d >= 0 ? 'ahead' : 'behind'}"><b>${d >= 0 ? '+' : ''}${d}</b><em>vs you</em></span>
+        <span class="fnum"><b>${streakOf(daily(h))}</b><em>streak</em></span>
+        <span class="fnum"><b>${Object.keys(u.f).length}</b><em>failed</em></span>
+      </span>
+      <button class="ghost danger" data-unfollow="${esc(h)}">Unfollow</button>
+    </div>`;
+  }).join('');
+  return `<h1>Followed accounts</h1>
+    <form id="follow" class="filters"><input name="handle" placeholder="Codeforces handle" required><button class="primary">Follow</button></form>
+    <section class="panel"><h2>Comparison <span>you: ${my} solved</span></h2><div class="body">
+      ${table || '<p class="empty">Nobody followed yet.</p>'}</div></section>`;
 }
 
+/* ---------- the shell ---------- */
+function fillHeader() {
+  const me = data.me;
+  const hist = me ? (user(me).r || []) : [], r = hist.length ? hist[hist.length - 1][1] : 0;
+  $('avatar').textContent = me ? me.slice(0, 2) : 'CF';
+  $('who-handle').textContent = me || 'Codeforces Companion';
+  const chip = $('who-chip');
+  if (me) {
+    chip.hidden = false;
+    chip.textContent = `${rankOf(r)}${r ? ' ' + r : ''}`;
+    chip.className = 'chip ' + tint(r);
+    $('who-meta').textContent = me
+      ? `${hist.length} rated contest${hist.length === 1 ? '' : 's'}${maxRatingOf(me) ? ' · max ' + maxRatingOf(me) : ''}`
+      : '';
+  } else {
+    chip.hidden = true;
+    $('who-meta').textContent = 'Your problems, your TODO, your friends’ progress.';
+  }
+  const days = me ? daily(me) : {}, s = me ? streakOf(days) : 0;
+  $('who-streak').hidden = !s;
+  $('streak-num').textContent = s;
+}
+function setNav(page) {
+  const key = page === 'todo' ? 'todo' : page === 'followed' ? 'followed' : 'dashboard';
+  for (const a of document.querySelectorAll('#nav a')) a.classList.toggle('on', a.dataset.nav === key);
+}
 function render(force) {
-  if (!data || (!force && /INPUT|SELECT/.test(document.activeElement?.tagName))) return;
+  if (!data || (!force && /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName))) return;
   const [page, who = 'me', sub] = location.hash.slice(1).split('/');
-  const body = !data.me ? '<h1>Welcome</h1><form id="me" class="filters"><input name="handle" placeholder="Your Codeforces handle" required><button class="primary">Start</button></form>'
+  fillHeader(); setNav(page);
+  const body = !data.me
+    ? '<h1>Welcome</h1><form id="me" class="filters"><input name="handle" placeholder="Your Codeforces handle" required><button class="primary">Start</button></form>'
     : page === 'todo' ? todoPage(who, sub === 'unsolved') : page === 'followed' ? followedPage() : dashboard();
   $('view').innerHTML = (error ? `<div class="banner">${esc(error)}</div>` : '') + body;
 }
@@ -151,6 +476,7 @@ const actions = {
     const h = await get('file');
     if (await h.requestPermission({ mode: 'readwrite' }) === 'granted') await useFile(h);
   },
+  filters: () => { filtersOpen = !filtersOpen; render(true); },
   export: () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
@@ -191,7 +517,7 @@ document.addEventListener('submit', async e => {
   } catch (err) { error = err.message; }
   render(true);
 });
-addEventListener('hashchange', () => { filter = {}; render(true); });
+addEventListener('hashchange', () => { filter = {}; filtersOpen = false; render(true); });
 
 (async () => {
   if (!canFile) { data = parse(await get('data') || ''); return start(); }
