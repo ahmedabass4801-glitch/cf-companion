@@ -372,9 +372,9 @@ function followedPanel() {
   if (!data.friends.length) return `<section class="panel"><h2>Followed</h2><div class="body"><p class="empty">Nobody yet. <a href="#followed">Follow a handle</a> to compare.</p></div></section>`;
   return `<section class="panel"><h2>Followed <span>${data.friends.length} account${data.friends.length === 1 ? '' : 's'}</span></h2><div class="body">
     ${data.friends.map(h => {
-      const r = ratingOf(h);
+      const r = ratingOf(h), mx = maxRatingOf(h);
       return `<a class="frow" href="#todo/${esc(h)}">
-        <span class="fwho"><b>${esc(h)}</b><em class="${tint(r)}">${rankOf(r)}${r ? ' ' + r : ''}</em></span>
+        <span class="fwho"><b>${esc(h)}</b><em class="${tint(r)}">${rankOf(r)}${r ? ' ' + r : ''}${mx ? ' · max ' + mx : ''}</em></span>
         <span class="fstats">
           <span class="fnum" title="Problems in their Solved list"><b>${problems(h, false).length}</b><em>solved</em></span>
           <span class="fnum" title="Problems in their Failed list"><b>${problems(h, true).length}</b><em>failed</em></span>
@@ -728,11 +728,11 @@ function solvedPage() {
 }
 /* ---------- followed accounts ---------- */
 function followedPage() {
-  const my = Object.keys(mine().s).length;
+  const total = data.friends.reduce((n, h) => n + problems(h, false).length + problems(h, true).length, 0);
   const table = data.friends.map(h => {
-    const r = ratingOf(h);
+    const r = ratingOf(h), mx = maxRatingOf(h);
     return `<div class="frow wide">
-      <a class="fwho" href="#todo/${esc(h)}"><b>${esc(h)}</b><em class="${tint(r)}">${rankOf(r)}${r ? ' ' + r : ''}${maxRatingOf(h) > r ? ' · max ' + maxRatingOf(h) : ''}</em></a>
+      <a class="fwho" href="#todo/${esc(h)}"><b>${esc(h)}</b><em class="${tint(r)}">${rankOf(r)}${r ? ' ' + r : ''}${mx ? ' · max ' + mx : ''}</em></a>
       <span class="fstats">
         <span class="fnum" title="Problems in their Solved list"><b>${problems(h, false).length}</b><em>solved</em></span>
         <span class="fnum" title="Problems in their Failed list"><b>${problems(h, true).length}</b><em>failed</em></span>
@@ -742,7 +742,7 @@ function followedPage() {
   }).join('');
   return `<h1>Followed accounts</h1>
     <form id="follow" class="filters"><input name="handle" placeholder="Codeforces handle" required><button class="primary">Follow</button></form>
-    <section class="panel"><h2>Comparison <span>you: ${my} solved</span></h2><div class="body">
+    <section class="panel"><h2>Total <span>${total}</span></h2><div class="body">
       ${table || '<p class="empty">Nobody followed yet.</p>'}</div></section>`;
 }
 
