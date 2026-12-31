@@ -770,19 +770,6 @@ const actions = {
     if (await h.requestPermission({ mode: 'readwrite' }) === 'granted') await useFile(h);
   },
   filters: () => { filtersOpen = !filtersOpen; render(true); },
-  export: () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
-    a.download = 'cf-companion.json'; a.click();
-  },
-  import: () => {
-    const i = document.createElement('input'); i.type = 'file'; i.accept = '.json';
-    i.onchange = async () => {
-      try { data = parse(await i.files[0].text()); await save(); render(true); sync(); }
-      catch (e) { error = e.message; render(true); }
-    };
-    i.click();
-  },
 };
 document.addEventListener('click', async e => {
   const chip = e.target.closest('[data-band]');
