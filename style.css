@@ -132,3 +132,40 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
 }
 @media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
 @media (max-width: 700px) { .shell { grid-template-columns: 1fr; } nav { position: static; height: auto; flex-direction: row; flex-wrap: wrap; } .two { grid-template-columns: 1fr; } .row { flex-wrap: wrap; } }
+
+.site-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 20px 24px;
+    margin-top: 40px;
+    border-top: 1px solid var(--border-color, #333);
+    color: var(--text-secondary, #999);
+    font-size: 13px;
+}
+.site-footer a {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--text-primary, #fff);
+    text-decoration: none;
+    transition: color 0.2s ease;
+}
+.site-footer a:hover {
+    color: var(--accent-color, #f0b90b);
+}
+.site-footer svg {
+    width: 18px;
+    height: 18px;
+}
+.footer-credit {
+    opacity: 0.7;
+}
+@media (max-width: 600px) {
+    .site-footer {
+        flex-direction: column;
+        gap: 12px;
+        text-align: center;
+    }
+}
