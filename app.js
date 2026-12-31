@@ -410,19 +410,19 @@ function bandChips(rows) {
     ${keys.map(b => `<button type="button" class="fchip${filter.band === String(b) ? ' on' : ''}" data-band="${b}"><i class="dot ${b ? color(b) : 'rc-none'}"></i>${b ? b + 's' : 'unrated'} <b>${counts.get(b)}</b></button>`).join('')}
   </div>`;
 }
-function todoToolbar(rows) {
-  const tags = [...new Set(rows.flatMap(p => p.tags))].sort();
+function todoToolbar(rows, withTag = true) {
+  const tags = [...new Set(rows.flatMap(p => p.tags || []))].sort();
   const active = ['find', 'tag'].filter(k => filter[k]).length;
   return `<button type="button" class="filter-toggle" data-act="filters">Filters${active ? ' · ' + active : ''}</button>
     <form id="filter" class="filters${filtersOpen ? ' open' : ''}"><input name="find" placeholder="Name or ID" value="${esc(filter.find)}">
-    <select name="tag"><option value="">All tags</option>${tags.map(t => `<option ${t === filter.tag ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></form>`;
+    ${withTag ? `<select name="tag"><option value="">All tags</option>${tags.map(t => `<option ${t === filter.tag ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''}</form>`;
 }
 const todoTags = p => {
   const out = p.tags.slice(0, 2).map(t => `<em>${esc(t)}</em>`);
   if (p.tags.length > 2) out.push(`<em class="more" title="${esc(p.tags.join(', '))}">+${p.tags.length - 2}</em>`);
   return out.join('');
 };
-const todoRow = (p, dated) => `<a class="pitem${dated ? '' : ' plain'} ${color(p.rating)}" data-k="${esc(p.k)}" href="${url(p)}" target="_blank" rel="noopener">
+const todoRow = (p, dated) => `<a class="pitem${dated ? '' : ' plain'} ${color(p.rating)}" data-k="${esc(p.k)}" href="${esc(p.href || url(p))}" target="_blank" rel="noopener">
   <i class="rate">${p.rating || '—'}</i>
   <span class="pname"><i>${esc(p.k.replace('/', ''))}</i><span>${esc(p.name)}</span>${p.mine ? '<b class="mine">you solved</b>' : ''}</span>
   <span class="ptags">${todoTags(p)}</span>
@@ -478,12 +478,126 @@ function renderTodoList() {
   el.innerHTML = html;
 }
 
+/* the two lists share one refresh: the TODO list and the General list never exist on the same page */
+function refreshList() { renderTodoList(); renderGeneralList(); }
+
+/* ---------- the General list: one tab per site, Codeforces rows look like every other problem row ---------- */
+const SITES = [[/(^|\.)codeforces\.com$/i, 'Codeforces'], [/(^|\.)atcoder\.jp$/i, 'AtCoder'], [/(^|\.)leetcode\.(com|cn)$/i, 'LeetCode'],
+  [/(^|\.)cses\.fi$/i, 'CSES'], [/(^|\.)codechef\.com$/i, 'CodeChef'], [/(^|\.)hackerrank\.com$/i, 'HackerRank'],
+  [/(^|\.)onlinejudge\.org$/i, 'UVa'], [/(^|\.)spoj\.com$/i, 'SPOJ'], [/(^|\.)kattis\.com$/i, 'Kattis'],
+  [/(^|\.)timus\.onlinejudge\.ru$/i, 'Timus'], [/(^|\.)eolymp\.com$/i, 'Eolymp']];
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./i, ''); } catch { return ''; } };
+const siteOf = g => {
+  const h = hostOf(g.url);
+  if (!h) return 'Other';
+  const hit = SITES.find(([re]) => re.test(h));
+  return hit ? hit[1] : h; // an unknown site is clearest under its own domain
+};
+/* a Codeforces link carries the contest and the index, which is the whole key the API needs */
+const CF_LINK = /codeforces\.com\/(?:problemset\/problem|gym|contest|group\/[^/]+\/contest)\/(\d+)(?:\/problem)?\/([A-Za-z0-9]+)/i;
+const cfKeyOf = u => { const m = String(u || '').match(CF_LINK); return m ? `${m[1]}/${m[2]}` : ''; };
+/* the rating, name and tags of a problem: free when someone already has it, else the problemset dump, once */
+let cfDump = null, cfTried = new Set();
+function knownProblem(k) {
+  for (const h of [data.me, ...data.friends]) {
+    const u = user(h), hit = u.s[k] || u.f[k];
+    if (hit) return { name: hit[0], rating: hit[1] || 0, tags: hit[2] || [] };
+  }
+  return null;
+}
+async function cfMeta(k) {
+  const free = knownProblem(k);
+  if (free) return free;
+  if (!cfDump) {
+    try {
+      const r = await api('problemset.problems', {});
+      cfDump = new Map();
+      for (const p of r.problems) if (p.contestId) cfDump.set(`${p.contestId}/${p.index}`, { name: p.name, rating: p.rating || 0, tags: p.tags || [] });
+    } catch (e) { cfDump = new Map(); }
+  }
+  return cfDump.get(k) || null;
+}
+async function addGeneral(v) {
+  const url = String(v.url || '').trim(), title = String(v.title || '').trim();
+  const g = { title: title || url, url };
+  if (siteOf(g) === 'Codeforces') {
+    const k = cfKeyOf(url);
+    if (k) {
+      g.k = k;
+      const m = await cfMeta(k);
+      if (m) { g.name = m.name; g.rating = m.rating; g.tags = m.tags; }
+    }
+  }
+  data.general.push(g);
+  await save();
+  genSite = siteOf(g); // land on the tab the new entry went to
+  render(true);
+}
+/* an entry saved before this change has only a title and a link: fill in its Codeforces row here */
+async function fillGeneral() {
+  let changed = false;
+  for (const g of data.general) {
+    if (siteOf(g) !== 'Codeforces' || g.name) continue;
+    const k = g.k || cfKeyOf(g.url);
+    if (!k || cfTried.has(k)) continue;
+    cfTried.add(k);
+    if (!g.k) { g.k = k; changed = true; }
+    const m = await cfMeta(k);
+    if (m) { g.name = m.name; g.rating = m.rating; g.tags = m.tags; changed = true; }
+    renderGeneralList();
+  }
+  if (changed) { await save(); renderGeneralList(); }
+}
+let genSite = '';
+function generalSites() {
+  const out = [];
+  for (const g of data.general) { const s = siteOf(g); if (!out.includes(s)) out.push(s); }
+  return out;
+}
+function generalRows(site) {
+  const cf = site === 'Codeforces';
+  const rows = data.general.map((g, i) => ({ g, gi: i })).filter(({ g }) => siteOf(g) === site).map(({ g, gi }) => {
+    const href = /^https?:/i.test(g.url) ? g.url : '';
+    return cf
+      ? { k: g.k || cfKeyOf(g.url), name: g.name || g.title || g.url, rating: g.rating || 0, tags: g.tags || [], href, gi }
+      : { name: g.title || g.url, href, gi };
+  });
+  /* Codeforces problems are sorted by rating, the way every other list in the app is; links keep the order he added them */
+  return cf ? rows.sort((a, b) => (a.rating || 1e9) - (b.rating || 1e9)) : rows;
+}
+function renderGeneralList() {
+  const el = $('genlist');
+  if (!el) return;
+  const sites = generalSites();
+  if (!sites.length) { el.innerHTML = ''; return; }
+  if (!sites.includes(genSite)) genSite = sites[0];
+  const cf = genSite === 'Codeforces', q = (filter.find || '').trim().toLowerCase();
+  const base = generalRows(genSite).filter(p => (!q || ((p.k || '') + ' ' + p.name).toLowerCase().includes(q))
+    && (!cf || !filter.tag || (p.tags || []).includes(filter.tag)));
+  const shown = cf ? base.filter(p => !filter.band || String(bandOf(p)) === filter.band) : base;
+  let html = cf ? bandChips(base) : '';
+  if (!shown.length) {
+    el.innerHTML = html + `<div class="emptybox"><b>Nothing matches these filters</b><p>Clear the search or the tag and try again.</p><button type="button" data-clear="1">Clear filters</button></div>`;
+    return;
+  }
+  const unit = cf ? (shown.length === 1 ? 'problem' : 'problems') : (shown.length === 1 ? 'entry' : 'entries');
+  html += `<section class="panel mlist"><div class="mhead"><span>${esc(genSite)}</span><span>${shown.length} ${unit}</span></div>
+    <div class="rows">${shown.map(p => `<div class="gline">${cf
+      ? todoRow(p, false)
+      : `<a class="gname" href="${esc(p.href || '#')}" target="_blank" rel="noopener">${esc(p.name)}</a>`}<button type="button" class="gdel" data-del="${p.gi}">Delete</button></div>`).join('')}</div></section>`;
+  el.innerHTML = html;
+}
 function generalPage() {
-  return `<div class="listhead"><span><b>${data.general.length}</b> ${data.general.length === 1 ? 'link' : 'links'} you keep by hand · only you see this list</span></div>
-    <form id="add" class="filters"><input name="title" placeholder="Title" required><input name="url" type="url" placeholder="Link" required><button class="primary">Add</button></form>`
-    + (data.general.length
-      ? `<section class="panel mlist">${data.general.map((g, i) => `<div class="gitem"><a class="linkitem" href="${/^https?:/i.test(g.url) ? esc(g.url) : '#'}" target="_blank" rel="noopener">${esc(g.title)}</a><button type="button" class="gdel" data-del="${i}">Delete</button></div>`).join('')}</section>`
-      : '<div class="emptybox"><b>Nothing here yet</b><p>Add a problem or any link you want to keep.</p></div>');
+  const head = `<div class="listhead"><span><b>${data.general.length}</b> ${data.general.length === 1 ? 'link' : 'links'} you keep by hand · only you see this list</span></div>
+    <form id="add" class="filters"><input name="title" placeholder="Title (optional)"><input name="url" type="url" placeholder="Link" required><button class="primary">Add</button></form>`;
+  if (!data.general.length) return head + '<div class="emptybox"><b>Nothing here yet</b><p>Add a problem or any link you want to keep.</p></div>';
+  const sites = generalSites();
+  if (!sites.includes(genSite)) genSite = sites[0];
+  const tabs = sites.length > 1
+    ? `<div class="seg">${sites.map(s => `<button type="button" class="${s === genSite ? 'on' : ''}" data-site="${esc(s)}">${esc(s)} <span class="n">${generalRows(s).length}</span></button>`).join('')}</div>`
+    : '';
+  const rows = generalRows(genSite);
+  return head + tabs + todoToolbar(rows, genSite === 'Codeforces') + '<div id="genlist"></div>';
 }
 
 function todoPage(who, unsolved) {
@@ -588,6 +702,8 @@ function render(force) {
         : page === 'followed' ? followedPage() : dashboard();
   $('view').innerHTML = (error ? `<div class="banner">${esc(error)}</div>` : '') + body;
   renderTodoList();
+  renderGeneralList();
+  if (todo === null && $('genlist')) fillGeneral();
 }
 function gate(title, text, buttons) {
   $('view').innerHTML = `<h1>${title}</h1><p>${esc(text)}</p>` + buttons;
@@ -619,16 +735,18 @@ const actions = {
 };
 document.addEventListener('click', async e => {
   const chip = e.target.closest('[data-band]');
-  if (chip) { filter.band = chip.getAttribute('data-band'); renderTodoList(); return; }
+  if (chip) { filter.band = chip.getAttribute('data-band'); refreshList(); return; }
+  const tab = e.target.closest('[data-site]');
+  if (tab) { genSite = tab.getAttribute('data-site'); filter = {}; render(true); return; }
   const more = e.target.closest('[data-more]');
-  if (more) { const k = more.getAttribute('data-more'); openMonths.has(k) ? openMonths.delete(k) : openMonths.add(k); renderTodoList(); return; }
+  if (more) { const k = more.getAttribute('data-more'); openMonths.has(k) ? openMonths.delete(k) : openMonths.add(k); refreshList(); return; }
   const months = e.target.closest('[data-months]');
-  if (months) { monthsOpen = !monthsOpen; renderTodoList(); return; }
+  if (months) { monthsOpen = !monthsOpen; refreshList(); return; }
   const clear = e.target.closest('[data-clear]');
   if (clear) {
     filter = {}; const f = $('filter');
     if (f) { f.find.value = ''; f.tag.value = ''; }
-    renderTodoList(); return;
+    refreshList(); return;
   }
   const del = e.target.closest('[data-del]');
   if (del) {
@@ -644,14 +762,14 @@ document.addEventListener('click', async e => {
     if (data) { error = err.message; render(true); } else chooser(err.message);
   }
 });
-document.addEventListener('input', e => { if (e.target.name === 'find') { filter.find = e.target.value; renderTodoList(); } });
-document.addEventListener('change', e => { if (e.target.name === 'tag') { filter.tag = e.target.value; renderTodoList(); } });
+document.addEventListener('input', e => { if (e.target.name === 'find') { filter.find = e.target.value; refreshList(); } });
+document.addEventListener('change', e => { if (e.target.name === 'tag') { filter.tag = e.target.value; refreshList(); } });
 document.addEventListener('submit', async e => {
   e.preventDefault();
   const form = e.target, v = Object.fromEntries(new FormData(form));
   try {
     if (form.id === 'filter') filter = { ...filter, find: v.find, tag: v.tag };
-    else if (form.id === 'add') { data.general.push(v); await save(); }
+    else if (form.id === 'add') await addGeneral(v);
     else {
       const [{ handle }] = await api('user.info', { handles: v.handle.trim() });
       if (form.id === 'me') data.me = handle;
@@ -662,7 +780,7 @@ document.addEventListener('submit', async e => {
   } catch (err) { error = err.message; }
   render(true);
 });
-addEventListener('hashchange', () => { filter = {}; filtersOpen = false; openMonths = new Set(); monthsOpen = false; render(true); });
+addEventListener('hashchange', () => { filter = {}; filtersOpen = false; openMonths = new Set(); monthsOpen = false; genSite = ''; render(true); });
 
 (async () => {
   if (!canFile) { data = parse(await get('data') || ''); return start(); }
