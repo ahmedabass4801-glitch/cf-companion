@@ -2,7 +2,7 @@
 
 A single-page upsolve list and problem tracker for Codeforces, for you and for the handles you follow. It reads the public Codeforces API, files every submission as solved or not solved, and turns the problems you never solved into a list you can work through, with the rating and tags of each one. It also keeps your solved problems history and shows what the people you follow solved or got stuck on, which makes it a simple tracker for competitive programming and ICPC training.
 
-بالعربي: لستة upsolve فيها كل مسألة جربتها على كودفورسيس ومعرفتهاش، مرتبة بالريتنج والتاجات، مع تاريخ حلولك، والمسائل اللي الحسابات اللي بتتابعها حلوها أو اتلخبطوا فيها. مفيش تسجيل ولا سيرفر.
+بالعربي: لستة upsolve فيها كل مسألة جربتها على كودفورسيس ومعرفتهاش، مرتبة بالريتنج والتاجز، مع تاريخ حلولك، والمسائل اللي الحسابات اللي بتتابعها حلوها أو اتلخبطوا فيها. مفيش تسجيل ولا سيرفر.
 
 Live at **https://ahmedabass4801-glitch.github.io/cf-companion/**. No backend, no sign-up, nothing leaves your device.
 
