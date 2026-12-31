@@ -370,16 +370,14 @@ function tagPanel() {
 }
 function followedPanel() {
   if (!data.friends.length) return `<section class="panel"><h2>Followed</h2><div class="body"><p class="empty">Nobody yet. <a href="#followed">Follow a handle</a> to compare.</p></div></section>`;
-  const my = Object.keys(mine().s).length;
   return `<section class="panel"><h2>Followed <span>${data.friends.length} account${data.friends.length === 1 ? '' : 's'}</span></h2><div class="body">
     ${data.friends.map(h => {
-      const n = Object.keys(user(h).s).length, d = n - my, r = ratingOf(h);
+      const r = ratingOf(h);
       return `<a class="frow" href="#todo/${esc(h)}">
         <span class="fwho"><b>${esc(h)}</b><em class="${tint(r)}">${rankOf(r)}${r ? ' ' + r : ''}</em></span>
         <span class="fstats">
-          <span class="fnum"><b>${n}</b><em>solved</em></span>
-          <span class="fnum ${d >= 0 ? 'ahead' : 'behind'}"><b>${d >= 0 ? '+' : ''}${d}</b><em>vs you</em></span>
-          <span class="fnum"><b>${streakOf(daily(h))}</b><em>streak</em></span>
+          <span class="fnum" title="Problems in their Solved list"><b>${problems(h, false).length}</b><em>solved</em></span>
+          <span class="fnum" title="Problems in their Failed list"><b>${problems(h, true).length}</b><em>failed</em></span>
         </span></a>`;
     }).join('')}</div></section>`;
 }
@@ -732,14 +730,12 @@ function solvedPage() {
 function followedPage() {
   const my = Object.keys(mine().s).length;
   const table = data.friends.map(h => {
-    const n = Object.keys(user(h).s).length, d = n - my, r = ratingOf(h), u = user(h);
+    const r = ratingOf(h);
     return `<div class="frow wide">
       <a class="fwho" href="#todo/${esc(h)}"><b>${esc(h)}</b><em class="${tint(r)}">${rankOf(r)}${r ? ' ' + r : ''}${maxRatingOf(h) > r ? ' · max ' + maxRatingOf(h) : ''}</em></a>
       <span class="fstats">
-        <span class="fnum"><b>${n}</b><em>solved</em></span>
-        <span class="fnum ${d >= 0 ? 'ahead' : 'behind'}"><b>${d >= 0 ? '+' : ''}${d}</b><em>vs you</em></span>
-        <span class="fnum"><b>${streakOf(daily(h))}</b><em>streak</em></span>
-        <span class="fnum"><b>${Object.keys(u.f).length}</b><em>failed</em></span>
+        <span class="fnum" title="Problems in their Solved list"><b>${problems(h, false).length}</b><em>solved</em></span>
+        <span class="fnum" title="Problems in their Failed list"><b>${problems(h, true).length}</b><em>failed</em></span>
       </span>
       <button class="ghost danger" data-unfollow="${esc(h)}">Unfollow</button>
     </div>`;
