@@ -16,11 +16,11 @@ Live at **https://ahmedabass4801-glitch.github.io/cf-companion/**. No backend, n
 - **A list per followed handle**, with two tabs: what they solved that you have not, and what they tried and did not solve, so you can pick up where they got stuck.
 - **Open the solution.** Every solved problem, yours or theirs, links to the accepted submission on Codeforces, and later accepted passes sit behind a small count.
 - **A general list** for problems you want to keep by hand, separate from the automatic ones.
-- **Live refresh** every 60 seconds while the page is open, so a new submission appears without reloading.
+- **Quiet syncing.** The page draws from the data saved on your device and only asks Codeforces when that data is more than ten minutes old, and only while the tab is in front. The header shows when it last synced, so nothing is fetched twice for opening the page again.
 
 ## How it works
 
-For your handle and every handle you follow, the app calls `user.status` on the public Codeforces API. Each submission is filed by its verdict: `OK` means solved, any other verdict means not solved yet. Problems are keyed by contest id and index, so one problem is never counted twice. The first sync pulls your full history; after that the app asks only for the newest submissions and falls back to a full pull when it has to. Requests are spaced at least two seconds apart to stay inside Codeforces' rate limit. Every list is sorted by rating, and each row links straight to the problem.
+For your handle and every handle you follow, the app calls `user.status` on the public Codeforces API. Each submission is filed by its verdict: `OK` means solved, any other verdict means not solved yet. Problems are keyed by contest id and index, so one problem is never counted twice. The first sync pulls your full history; after that the app asks only for the newest submissions and falls back to a full pull when it has to. Requests are spaced at least two seconds apart to stay inside Codeforces' rate limit, and after a failed call the app waits longer each time (twenty minutes at first, up to six hours) instead of retrying. A failure says what happened, offline or blocked or limited, rather than a bare "Failed to fetch". Every list is sorted by rating, and each row links straight to the problem.
 
 ## Your data
 

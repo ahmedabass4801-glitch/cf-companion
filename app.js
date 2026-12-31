@@ -43,16 +43,35 @@ async function useFile(handle) {
   await put('file', handle);
   await save(); start();
 }
-function start() { error = ''; render(true); checkGeneralSolves(); sync(); }
+function start() { error = ''; render(true); checkGeneralSolves(); maybeSync(); }
+/* keeps the "synced ... ago" line current without touching the network */
+setInterval(() => { if (data && data.me && !busy) fillHeader(); }, 60000);
 
 /* ---------- Codeforces ---------- */
 let lastCall = 0;
+/* Every way a call can fail is named here, so the page can say what actually happened
+   instead of showing the browser's bare "Failed to fetch". */
+class ApiError extends Error { constructor(kind, message) { super(message); this.kind = kind; } }
 async function api(method, params) {
   await new Promise(r => setTimeout(r, Math.max(0, lastCall + 2100 - Date.now())));
   lastCall = Date.now();
-  const res = await fetch(`https://codeforces.com/api/${method}?${new URLSearchParams(params)}`);
-  const json = await res.json();
-  if (json.status !== 'OK') throw new Error(json.comment);
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 15000);
+  let res;
+  try {
+    res = await fetch(`https://codeforces.com/api/${method}?${new URLSearchParams(params)}`, { signal: stop.signal, cache: 'no-store' });
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new ApiError('timeout', 'Codeforces did not answer within 15 seconds.');
+    if (navigator.onLine === false) throw new ApiError('offline', 'This device is offline.');
+    throw new ApiError('network', 'The request never reached Codeforces.');
+  } finally { clearTimeout(timer); }
+  if (res.status === 429) throw new ApiError('throttle', 'Codeforces is limiting how often this connection may ask.');
+  if (res.status >= 500) throw new ApiError('http', `Codeforces answered with a server error (${res.status}).`);
+  let json;
+  try { json = await res.json(); } catch (e) { throw new ApiError('http', `Codeforces sent something that is not an API answer (${res.status}).`); }
+  if (json.status !== 'OK') {
+    const msg = String(json.comment || 'Codeforces refused the request.');
+    throw new ApiError(/call limit|too many requests|rate limit/i.test(msg) ? 'throttle' : 'api', msg);
+  }
   return json.result;
 }
 /* File one batch of submissions into solved / failed, and remember when each problem was first solved.
@@ -130,39 +149,98 @@ async function rename(h) {
   await save();
   return u.handle;
 }
-/* Codeforces allows about one call every two seconds; when it says no, wait quietly and try again */
-const isLimit = e => /call limit|too many requests|rate limit/i.test(String((e && e.message) || ''));
-let limitHits = 0, nextSync = null;
-const backoff = () => Math.min(30000 * 2 ** (limitHits - 1), 300000);
-function planSync(ms) { clearTimeout(nextSync); nextSync = setTimeout(sync, ms); }
+/* ---------- how often the page talks to Codeforces ----------
+   The page always draws from the data saved on this device. It only calls the API when that data has
+   gone stale (ten minutes by default), so opening the page again and again costs nothing. After a
+   failure it waits longer each time instead of retrying, and it never retries while it is waiting. */
+const STALE = 10 * 60e3;      // a fresh sync at most once every ten minutes
+const FAIL_WAIT = 20 * 60e3;  // the wait after the first failed sync
+const FAIL_MAX = 6 * 3600e3;  // the wait never grows past six hours
+let syncTimer = null;
+const isLimit = e => !!e && (e.kind === 'throttle' || /call limit|too many requests|rate limit/i.test(String(e.message || '')));
+const syncedAt = () => (data && data.synced) || 0;
+function nextTryAt() {
+  const f = data && data.failed;
+  if (!f || !f.n) return 0;
+  return (f.at || 0) + Math.min(FAIL_WAIT * 2 ** (f.n - 1), FAIL_MAX);
+}
+const dueAt = () => Math.max(syncedAt() + STALE, nextTryAt());
+function planSync() {
+  clearTimeout(syncTimer);
+  if (!data || !data.me) return;
+  syncTimer = setTimeout(maybeSync, Math.max(30000, dueAt() - Date.now()));
+}
+function maybeSync() {
+  if (!data || !data.me) return planSync();
+  if (busy) return planSync();
+  if (document.hidden) return planSync();                 // nothing is fetched while the tab is in the background
+  if (Date.now() < nextTryAt()) return planSync();        // still waiting out a failure
+  if (Date.now() - syncedAt() < STALE) return planSync(); // the saved data is fresh enough
+  sync();
+}
+/* coming back to the tab is the one moment worth checking, and only if the data has gone stale */
+document.addEventListener('visibilitychange', () => { if (!document.hidden) maybeSync(); });
+const waitText = ms => {
+  const m = Math.max(1, Math.round(ms / 60000));
+  return m < 60 ? `${m} minute${m === 1 ? '' : 's'}` : `${Math.round(m / 60)} hour${Math.round(m / 60) === 1 ? '' : 's'}`;
+};
+const FAIL_TEXT = {
+  offline: 'This device is offline, so the page did not ask Codeforces for anything.',
+  network: 'The request never reached Codeforces. That is usually the network blocking codeforces.com, or Codeforces throttling this connection.',
+  throttle: 'Codeforces is limiting how often this connection may ask. It allows about one call every two seconds.',
+  timeout: 'Codeforces did not answer within 15 seconds.',
+  http: 'Codeforces answered with an error on its side.',
+};
+function describeFailure(errors) {
+  const e = errors[0].e, kind = e && e.kind;
+  const base = (kind && FAIL_TEXT[kind]) || `${errors[0].h}: ${(e && e.message) || 'the sync failed'}`;
+  const wait = nextTryAt() - Date.now();
+  const tail = kind === 'api' ? '' : ' Nothing saved here was changed.';
+  return base + tail + (wait > 0 ? ` Next try in about ${waitText(wait)}.` : '');
+}
 async function sync() {
-  if (busy || !data.me) return; // a sync already running plans the next one
-  busy = true; const errors = [];
-  let limited = false;
+  if (busy || !data || !data.me) return;
+  busy = true; fillHeader();
+  const errors = [];
   for (let h of [data.me, ...data.friends]) {
     try { await update(h); render(); }
     catch (e) {
-      if (isLimit(e)) { limited = true; break; }
+      /* a renamed handle is the only case worth a second call: a network or limit failure is not */
+      if (isLimit(e) || (e && e.kind && e.kind !== 'api')) { errors.push({ h, e }); break; }
       let n = h, stop = false;
-      try { n = await rename(h); } catch (e2) { if (isLimit(e2)) { limited = true; stop = true; } }
-      if (stop) break;
+      try { n = await rename(h); } catch (e2) { e = e2; stop = true; }
+      if (stop) { errors.push({ h, e }); break; }
       if (n !== h) {
         try { await update(n); render(); continue; }
-        catch (e2) {
-          if (isLimit(e2)) { limited = true; break; }
-          errors.push(`${n}: ${e2.message}`); continue;
-        }
-      }
-      errors.push(`${h}: ${e.message}`);
+        catch (e2) { errors.push({ h: n, e: e2 }); if (isLimit(e2)) break; }
+      } else errors.push({ h, e });
     }
   }
-  await save(); busy = false;
-  /* the call limit is never shown: the page stays as it is and the retry runs behind it */
-  error = errors.length ? 'Sync failed. ' + errors.join(' · ') : '';
-  limitHits = limited ? limitHits + 1 : 0;
-  planSync(limited ? backoff() : 60000);
+  busy = false;
+  if (errors.length) {
+    data.failed = { at: Date.now(), n: ((data.failed && data.failed.n) || 0) + 1 };
+    error = describeFailure(errors);
+  } else {
+    data.synced = Date.now();
+    delete data.failed;
+    error = '';
+  }
+  await save();
+  planSync();
   checkGeneralSolves();
   render();
+}
+/* the "synced ..." line in the header, kept honest without asking anyone anything */
+function syncedText() {
+  if (!data || !data.me) return '';
+  if (busy) return 'syncing now';
+  const t = syncedAt();
+  if (!t) return 'not synced yet';
+  const s = Math.round((Date.now() - t) / 1000);
+  if (s < 90) return 'synced just now';
+  if (s < 5400) return `synced ${Math.max(1, Math.round(s / 60))} min ago`;
+  if (s < 86400) return `synced ${Math.round(s / 3600)} h ago`;
+  return 'synced ' + new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 /* ---------- reading the stored data ---------- */
@@ -553,6 +631,13 @@ const CF_LINK = /codeforces\.com\/(?:problemset\/problem|gym|contest|group\/[^/]
 const cfKeyOf = u => { const m = String(u || '').match(CF_LINK); return m ? `${m[1]}/${m[2]}` : ''; };
 /* the rating, name and tags of a problem: free when someone already has it, else the problemset dump, once */
 let cfDump = null, cfTried = new Set();
+const DUMP_TTL = 7 * 864e5;
+async function loadDump() {
+  if (cfDump) return cfDump;
+  const saved = await get('pdump').catch(() => null);
+  if (saved && saved.list && Date.now() - (saved.at || 0) < DUMP_TTL) cfDump = new Map(saved.list);
+  return cfDump;
+}
 function knownProblem(k) {
   for (const h of [data.me, ...data.friends]) {
     const u = user(h), hit = u.s[k] || u.f[k];
@@ -563,14 +648,18 @@ function knownProblem(k) {
 async function cfMeta(k) {
   const free = knownProblem(k);
   if (free) return free;
-  if (!cfDump) {
+  let dump = await loadDump();
+  if (!dump) {
     try {
       const r = await api('problemset.problems', {});
-      cfDump = new Map();
-      for (const p of r.problems) if (p.contestId) cfDump.set(`${p.contestId}/${p.index}`, { name: p.name, rating: p.rating || 0, tags: p.tags || [] });
-    } catch (e) { cfDump = new Map(); }
+      dump = new Map();
+      for (const p of r.problems) if (p.contestId) dump.set(`${p.contestId}/${p.index}`, { name: p.name, rating: p.rating || 0, tags: p.tags || [] });
+      cfDump = dump;
+      put('pdump', { at: Date.now(), list: [...dump] }).catch(() => {});
+    } catch (e) { cfDump = new Map(); return null; }
   }
-  return cfDump.get(k) || null;
+  cfDump = dump;
+  return dump.get(k) || null;
 }
 async function addGeneral(v) {
   const url = String(v.url || '').trim(), title = String(v.title || '').trim();
@@ -773,9 +862,9 @@ function fillHeader() {
     chip.hidden = false;
     chip.textContent = `${rankOf(r)}${r ? ' ' + r : ''}`;
     chip.className = 'chip ' + tint(r);
-    $('who-meta').textContent = me
-      ? `${hist.length} rated contest${hist.length === 1 ? '' : 's'}${maxRatingOf(me) ? ' · max ' + maxRatingOf(me) : ''}`
-      : '';
+    const meta = `${hist.length} rated contest${hist.length === 1 ? '' : 's'}${maxRatingOf(me) ? ' · max ' + maxRatingOf(me) : ''}`;
+    const st = syncedText();
+    $('who-meta').textContent = st ? `${meta} · ${st}` : meta;
   } else {
     chip.hidden = true;
     $('who-meta').textContent = 'Your problems, your TODO, your friends’ progress.';
