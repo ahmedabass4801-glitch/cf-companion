@@ -175,3 +175,6 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
         padding: 10px;
     }
 }
+body {
+    padding-bottom: 65px;
+}
