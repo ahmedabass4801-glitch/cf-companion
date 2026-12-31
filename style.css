@@ -134,15 +134,21 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
 @media (max-width: 700px) { .shell { grid-template-columns: 1fr; } nav { position: static; height: auto; flex-direction: row; flex-wrap: wrap; } .two { grid-template-columns: 1fr; } .row { flex-wrap: wrap; } }
 
 .site-footer {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    padding: 20px 24px;
-    margin-top: 40px;
+    padding: 14px 24px;
     border-top: 1px solid var(--border-color, #333);
+    background: var(--bg-color, #111);
     color: var(--text-secondary, #999);
     font-size: 13px;
+    z-index: 1000;
 }
 .site-footer a {
     display: inline-flex;
@@ -165,7 +171,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
 @media (max-width: 600px) {
     .site-footer {
         flex-direction: column;
-        gap: 12px;
-        text-align: center;
+        gap: 8px;
+        padding: 10px;
     }
 }
