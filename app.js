@@ -141,7 +141,7 @@ const problems = (who, unsolved) => {
   const source = who === 'me' || unsolved ? u.f : u.s;
   const skip = unsolved ? u.s : mine.s;
   return Object.entries(source).filter(([k]) => !skip[k])
-    .map(([k, [name, rating, tags]]) => ({ k, name, rating, tags, mine: unsolved && !!mine.s[k] }))
+    .map(([k, [name, rating, tags]]) => ({ k, name, rating, tags, mine: unsolved && !!mine.s[k], date: (u.t || {})[k] || 0 }))
     .sort((a, b) => (a.rating || 1e9) - (b.rating || 1e9));
 };
 const ratingOf = h => { const r = user(h).r; return r && r.length ? r[r.length - 1][1] : 0; };
@@ -219,9 +219,6 @@ function missed() {
 const mine = () => user(data.me);
 
 /* ---------- small pieces of markup ---------- */
-const probLink = p => `<a class="prob ${color(p.rating)}" data-k="${esc(p.k)}" href="${url(p)}" target="_blank" rel="noopener"><i>${p.rating || '—'}</i><span>${esc(p.k.replace('/', '') + '  ' + p.name)}</span></a>`;
-const row = p => `<div class="row"><div>${probLink(p)}${p.mine ? '<span class="mine">Solved by you</span>' : ''}<span class="tags">${p.tags.map(t => `<em>${esc(t)}</em>`).join('')}</span></div></div>`;
-const tab = (href, on, label) => `<a class="${on ? 'on' : ''}" href="${href}">${esc(label)}</a>`;
 const bar = (label, n, max, cls, wide) => `<div class="brow${wide ? ' tagrow' : ''}"><span class="blab${wide ? ' tag' : ''}">${esc(label)}</span>`
   + `<span class="btrack"><i class="bfill ${cls}" style="width:${max ? (n / max * 100).toFixed(1) : 0}%"></i></span><span class="bnum">${n}</span></div>`;
 
@@ -381,31 +378,152 @@ function dashboard() {
     <div class="grid">${byDifficulty()}${activityPanel()}${tagPanel()}${followedPanel()}${missedPanel()}${recentPanel()}</div>`;
 }
 
-/* ---------- TODO lists ---------- */
-function todoPage(who, unsolved) {
-  let html = '<h1>TODO lists</h1><div class="tabs">' + tab('#todo/me', who === 'me', 'My TODO')
-    + data.friends.map(h => tab('#todo/' + h, who === h, h)).join('') + tab('#todo/general', who === 'general', 'General list') + '</div>';
-  if (who === 'general') {
-    return html + `<form id="add" class="filters"><input name="title" placeholder="Title" required><input name="url" type="url" placeholder="Link" required><button>Add</button></form>`
-      + data.general.map(g => `<div class="row"><a class="linkitem" href="${/^https?:/i.test(g.url) ? esc(g.url) : '#'}" target="_blank" rel="noopener">${esc(g.title)}</a></div>`).join('')
-      + (data.general.length ? '' : '<p class="empty">Nothing here yet. Add a problem or a link by hand.</p>');
+/* ---------- TODO lists + solved history ---------- */
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const monthKeyOf = ts => { const d = new Date(ts * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+const monthLabel = ts => { const d = new Date(ts * 1000); return `${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`; };
+const shortDate = ts => new Date(ts * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+const longDate = ts => new Date(ts * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const bandOf = p => p.rating ? Math.floor(p.rating / 100) * 100 : 0;
+const ROWS_PER_MONTH = 5, MONTHS_SHOWN = 3;
+let todo = null, openMonths = new Set(), monthsOpen = false;
+
+const mySolves = () => Object.entries(mine().s)
+  .map(([k, [name, rating, tags]]) => ({ k, name, rating, tags, date: (mine().t || {})[k] || 0 }));
+
+function personChips(who) {
+  const items = [['me', 'My TODO'], ...data.friends.map(h => [h, h]), ['general', 'General list']];
+  return `<div class="people">${items.map(([k, label]) => {
+    const n = k === 'general' ? data.general.length : problems(k, false).length;
+    return `<a class="${who === k ? 'on' : ''}" href="#todo/${esc(k)}">${esc(label)}<b class="n">${n}</b></a>`;
+  }).join('')}</div>`;
+}
+function bandChips(rows) {
+  const counts = new Map();
+  for (const p of rows) counts.set(bandOf(p), (counts.get(bandOf(p)) || 0) + 1);
+  const keys = [...counts.keys()].sort((a, b) => a - b);
+  return `<div class="fchips">
+    <button type="button" class="fchip${filter.band ? '' : ' on'}" data-band="">All <b>${rows.length}</b></button>
+    ${keys.map(b => `<button type="button" class="fchip${filter.band === String(b) ? ' on' : ''}" data-band="${b}"><i class="dot ${b ? color(b) : 'rc-none'}"></i>${b ? b + 's' : 'unrated'} <b>${counts.get(b)}</b></button>`).join('')}
+  </div>`;
+}
+function todoToolbar(rows) {
+  const tags = [...new Set(rows.flatMap(p => p.tags))].sort();
+  const active = ['find', 'tag'].filter(k => filter[k]).length;
+  return `<button type="button" class="filter-toggle" data-act="filters">Filters${active ? ' · ' + active : ''}</button>
+    <form id="filter" class="filters${filtersOpen ? ' open' : ''}"><input name="find" placeholder="Name or ID" value="${esc(filter.find)}">
+    <select name="tag"><option value="">All tags</option>${tags.map(t => `<option ${t === filter.tag ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></form>`;
+}
+const todoTags = p => {
+  const out = p.tags.slice(0, 2).map(t => `<em>${esc(t)}</em>`);
+  if (p.tags.length > 2) out.push(`<em class="more" title="${esc(p.tags.join(', '))}">+${p.tags.length - 2}</em>`);
+  return out.join('');
+};
+const todoRow = (p, dated) => `<a class="pitem${dated ? '' : ' plain'} ${color(p.rating)}" data-k="${esc(p.k)}" href="${url(p)}" target="_blank" rel="noopener">
+  <i class="rate">${p.rating || '—'}</i>
+  <span class="pname"><i>${esc(p.k.replace('/', ''))}</i><span>${esc(p.name)}</span>${p.mine ? '<b class="mine">you solved</b>' : ''}</span>
+  <span class="ptags">${todoTags(p)}</span>
+  ${dated ? (p.date ? `<time class="meta" title="${esc(longDate(p.date))}">${esc(shortDate(p.date))}</time>` : '<span class="meta dim">—</span>') : ''}
+</a>`;
+
+/* the list body: band chips on top, then the rows. Re-rendered on every filter change. */
+function renderTodoList() {
+  const el = $('todolist');
+  if (!el || !todo) return;
+  const q = (filter.find || '').trim().toLowerCase();
+  const base = todo.rows.filter(p => (!q || (p.k.replace('/', '') + ' ' + p.name).toLowerCase().includes(q))
+    && (!filter.tag || p.tags.includes(filter.tag)));
+  const shown = base.filter(p => !filter.band || String(bandOf(p)) === filter.band);
+  let html = bandChips(base);
+  if (!shown.length) {
+    const empty = base.length
+      ? ['Nothing in this band', 'Pick another band, or All.', '<button type="button" data-clear="1">Clear filters</button>']
+      : [todo.emptyTitle, todo.emptyText, todo.emptyAction || ''];
+    el.innerHTML = html + `<div class="emptybox"><b>${empty[0]}</b><p>${empty[1]}</p>${empty[2]}</div>`;
+    return;
   }
-  if (who !== 'me') {
-    html += `<h2>${esc(who)}</h2><div class="tabs">` + tab('#todo/' + who, !unsolved, 'Solved ' + problems(who, false).length)
-      + tab(`#todo/${who}/unsolved`, unsolved, 'Unsolved ' + problems(who, true).length) + '</div>';
+  if (todo.kind === 'solved') {
+    const sorted = shown.slice().sort((a, b) => b.date - a.date);
+    const groups = new Map();
+    for (const p of sorted) {
+      const k = p.date ? monthKeyOf(p.date) : 'none';
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(p);
+    }
+    const keys = [...groups.keys()].sort((a, b) => a === 'none' ? 1 : b === 'none' ? -1 : b.localeCompare(a));
+    const hidden = !monthsOpen && keys.length > MONTHS_SHOWN ? keys.length - MONTHS_SHOWN : 0;
+    html += keys.slice(0, keys.length - hidden).map(k => {
+      const g = groups.get(k), open = openMonths.has(k), show = open ? g : g.slice(0, ROWS_PER_MONTH);
+      return `<section class="panel mlist">
+        <div class="mhead"><span>${k === 'none' ? 'Undated' : esc(monthLabel(g[0].date))}</span><span>${g.length} solved</span></div>
+        <div class="rows">${show.map(p => todoRow(p, true)).join('')}</div>
+        ${g.length > ROWS_PER_MONTH ? `<button type="button" class="more-btn" data-more="${k}">${open ? 'Show less' : 'Show all ' + g.length}</button>` : ''}
+      </section>`;
+    }).join('');
+    if (hidden) html += `<button type="button" class="months-more" data-months="1">Show the other ${hidden} months</button>`;
+    else if (monthsOpen && keys.length > MONTHS_SHOWN) html += `<button type="button" class="months-more" data-months="1">Show only the latest ${MONTHS_SHOWN} months</button>`;
+  } else {
+    const sorted = shown.slice().sort((a, b) => (a.rating || 1e9) - (b.rating || 1e9));
+    html += `<section class="panel mlist">
+      <div class="mhead"><span>${esc(todo.listTitle)}</span><span>${sorted.length} ${sorted.length === 1 ? 'problem' : 'problems'}</span></div>
+      <div class="rows">${sorted.map(p => todoRow(p, false)).join('')}</div>
+    </section>`;
   }
-  const all = problems(who, unsolved), f = filter;
-  const tags = [...new Set(all.flatMap(p => p.tags))].sort();
-  const list = all.filter(p => (!f.find || (p.k.replace('/', '') + ' ' + p.name).toLowerCase().includes(f.find.toLowerCase()))
-    && (!f.min || p.rating >= +f.min) && (!f.max || (p.rating && p.rating <= +f.max)) && (!f.tag || p.tags.includes(f.tag)));
-  const active = ['find', 'min', 'max', 'tag'].filter(k => f[k]).length;
-  return html + `<button type="button" class="filter-toggle" data-act="filters">Filters${active ? ' · ' + active : ''}</button>
-    <form id="filter" class="filters${filtersOpen ? ' open' : ''}"><input name="find" placeholder="Name or ID" value="${esc(f.find)}">
-    <input name="min" type="number" step="100" placeholder="Min rating" value="${esc(f.min)}"><input name="max" type="number" step="100" placeholder="Max rating" value="${esc(f.max)}">
-    <select name="tag"><option value="">All tags</option>${tags.map(t => `<option ${t === f.tag ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select><button>Filter</button></form>`
-    + (list.map(row).join('') || '<p class="empty">No problems here.</p>');
+  el.innerHTML = html;
 }
 
+function generalPage() {
+  return `<div class="listhead"><span><b>${data.general.length}</b> ${data.general.length === 1 ? 'link' : 'links'} you keep by hand · only you see this list</span></div>
+    <form id="add" class="filters"><input name="title" placeholder="Title" required><input name="url" type="url" placeholder="Link" required><button class="primary">Add</button></form>`
+    + (data.general.length
+      ? `<section class="panel mlist">${data.general.map((g, i) => `<div class="gitem"><a class="linkitem" href="${/^https?:/i.test(g.url) ? esc(g.url) : '#'}" target="_blank" rel="noopener">${esc(g.title)}</a><button type="button" class="gdel" data-del="${i}">Delete</button></div>`).join('')}</section>`
+      : '<div class="emptybox"><b>Nothing here yet</b><p>Add a problem or any link you want to keep.</p></div>');
+}
+
+function todoPage(who, unsolved) {
+  const head = '<h1>TODO lists</h1>' + personChips(who);
+  if (who === 'general') { todo = null; return head + generalPage(); }
+  if (who === 'me') {
+    const rows = problems('me', false);
+    todo = {
+      rows, kind: 'plain', listTitle: 'To retry',
+      emptyTitle: 'Nothing left to retry',
+      emptyText: 'You have passed every problem you ever failed. Your solved problems are in Solved history.',
+      emptyAction: '<a href="#solved">Open Solved history →</a>'
+    };
+    return head + `<div class="listhead"><span><b>${rows.length}</b> problems you tried and have not passed · easiest first</span>
+      <a href="#solved">${Object.keys(mine().s).length} solved in Solved history →</a></div>`
+      + todoToolbar(rows) + '<div id="todolist"></div>';
+  }
+  const u = user(who), r = ratingOf(who), solvedRows = problems(who, false), failedRows = problems(who, true);
+  const rows = unsolved ? failedRows : solvedRows;
+  todo = unsolved
+    ? { rows, kind: 'plain', listTitle: 'Failed', emptyTitle: who + ' has nothing failed', emptyText: 'Every problem they failed is solved now.', emptyAction: '' }
+    : { rows, kind: 'solved', listTitle: 'Solved', emptyTitle: 'Nothing new here', emptyText: 'You have solved every problem on their solved list.', emptyAction: '' };
+  return head + `<div class="listhead"><span><b>${esc(who)}</b> · <em class="${tint(r)}">${esc(rankOf(r))}${r ? ' ' + r : ''}</em></span>
+    <span>${Object.keys(u.s).length} solved · ${Object.keys(u.f).length} failed</span></div>
+    <div class="seg">
+      <a class="${unsolved ? '' : 'on'}" href="#todo/${esc(who)}">Solved <span class="n">${solvedRows.length}</span></a>
+      <a class="${unsolved ? 'on' : ''}" href="#todo/${esc(who)}/unsolved">Failed <span class="n">${failedRows.length}</span></a>
+    </div>
+    <p class="hint">${unsolved ? 'Problems they tried and have not passed, easiest first. Yours are the ones marked you solved.'
+      : 'Problems they solved that you have not, newest first. The date is when they solved it.'}</p>`
+    + todoToolbar(rows) + '<div id="todolist"></div>';
+}
+
+function solvedPage() {
+  const rows = mySolves();
+  todo = {
+    rows, kind: 'solved', listTitle: 'Solved',
+    emptyTitle: 'No dated solves yet', emptyText: 'The first sync dates your history.', emptyAction: ''
+  };
+  const nowKey = monthKeyOf(Math.floor(Date.now() / 1000));
+  const thisMonth = rows.filter(p => p.date && monthKeyOf(p.date) === nowKey).length;
+  return `<h1>Solved history</h1>
+    <div class="listhead"><span>Every problem you have passed on Codeforces · newest first</span>
+    <span><b>${rows.length}</b> solved${thisMonth ? ` · ${thisMonth} this month` : ''}</span></div>`
+    + todoToolbar(rows) + '<div id="todolist"></div>';
+}
 /* ---------- followed accounts ---------- */
 function followedPage() {
   const my = Object.keys(mine().s).length;
@@ -451,7 +569,7 @@ function fillHeader() {
   $('streak-num').textContent = s;
 }
 function setNav(page) {
-  const key = page === 'todo' ? 'todo' : page === 'followed' ? 'followed' : 'dashboard';
+  const key = page === 'todo' ? 'todo' : page === 'solved' ? 'solved' : page === 'followed' ? 'followed' : 'dashboard';
   for (const a of document.querySelectorAll('#nav a')) a.classList.toggle('on', a.dataset.nav === key);
 }
 function render(force) {
@@ -460,8 +578,16 @@ function render(force) {
   fillHeader(); setNav(page);
   const body = !data.me
     ? '<h1>Welcome</h1><form id="me" class="filters"><input name="handle" placeholder="Your Codeforces handle" required><button class="primary">Start</button></form>'
-    : page === 'todo' ? todoPage(who, sub === 'unsolved') : page === 'followed' ? followedPage() : dashboard();
+    : page === 'todo' ? todoPage(who, sub === 'unsolved')
+      : page === 'solved' ? solvedPage()
+        : page === 'followed' ? followedPage() : dashboard();
   $('view').innerHTML = (error ? `<div class="banner">${esc(error)}</div>` : '') + body;
+  renderTodoList();
+  const on = document.querySelector('.people a.on');   // keep the active person visible on a phone
+  if (on) {
+    const box = on.parentElement;
+    box.scrollLeft = Math.max(0, Math.min(box.scrollWidth - box.clientWidth, on.offsetLeft - box.clientWidth / 2 + on.offsetWidth / 2));
+  }
 }
 function gate(title, text, buttons) {
   $('view').innerHTML = `<h1>${title}</h1><p>${esc(text)}</p>` + buttons;
@@ -492,6 +618,23 @@ const actions = {
   },
 };
 document.addEventListener('click', async e => {
+  const chip = e.target.closest('[data-band]');
+  if (chip) { filter.band = chip.getAttribute('data-band'); renderTodoList(); return; }
+  const more = e.target.closest('[data-more]');
+  if (more) { const k = more.getAttribute('data-more'); openMonths.has(k) ? openMonths.delete(k) : openMonths.add(k); renderTodoList(); return; }
+  const months = e.target.closest('[data-months]');
+  if (months) { monthsOpen = !monthsOpen; renderTodoList(); return; }
+  const clear = e.target.closest('[data-clear]');
+  if (clear) {
+    filter = {}; const f = $('filter');
+    if (f) { f.find.value = ''; f.tag.value = ''; }
+    renderTodoList(); return;
+  }
+  const del = e.target.closest('[data-del]');
+  if (del) {
+    if (confirm('Delete this link?')) { data.general.splice(+del.getAttribute('data-del'), 1); await save(); render(true); }
+    return;
+  }
   const { act, unfollow } = e.target.dataset;
   if (unfollow && confirm(`Unfollow ${unfollow}?`)) {
     data.friends = data.friends.filter(h => h !== unfollow); delete data.users[unfollow]; await save(); render(true);
@@ -501,11 +644,13 @@ document.addEventListener('click', async e => {
     if (data) { error = err.message; render(true); } else chooser(err.message);
   }
 });
+document.addEventListener('input', e => { if (e.target.name === 'find') { filter.find = e.target.value; renderTodoList(); } });
+document.addEventListener('change', e => { if (e.target.name === 'tag') { filter.tag = e.target.value; renderTodoList(); } });
 document.addEventListener('submit', async e => {
   e.preventDefault();
   const form = e.target, v = Object.fromEntries(new FormData(form));
   try {
-    if (form.id === 'filter') filter = v;
+    if (form.id === 'filter') filter = { ...filter, find: v.find, tag: v.tag };
     else if (form.id === 'add') { data.general.push(v); await save(); }
     else {
       const [{ handle }] = await api('user.info', { handles: v.handle.trim() });
@@ -517,7 +662,7 @@ document.addEventListener('submit', async e => {
   } catch (err) { error = err.message; }
   render(true);
 });
-addEventListener('hashchange', () => { filter = {}; filtersOpen = false; render(true); });
+addEventListener('hashchange', () => { filter = {}; filtersOpen = false; openMonths = new Set(); monthsOpen = false; render(true); });
 
 (async () => {
   if (!canFile) { data = parse(await get('data') || ''); return start(); }
