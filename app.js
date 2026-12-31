@@ -394,7 +394,8 @@ const mySolves = () => Object.entries(mine().s)
 function personChips(who) {
   const items = [['me', 'My TODO'], ...data.friends.map(h => [h, h]), ['general', 'General list']];
   return `<div class="people">${items.map(([k, label]) => {
-    const n = k === 'general' ? data.general.length : problems(k, false).length;
+    const u = k === 'general' ? null : user(k === 'me' ? data.me : k);
+    const n = u ? Object.keys(u.s).length + Object.keys(u.f).length : data.general.length;
     return `<a class="${who === k ? 'on' : ''}" href="#todo/${esc(k)}">${esc(label)}<b class="n">${n}</b></a>`;
   }).join('')}</div>`;
 }
@@ -586,11 +587,6 @@ function render(force) {
         : page === 'followed' ? followedPage() : dashboard();
   $('view').innerHTML = (error ? `<div class="banner">${esc(error)}</div>` : '') + body;
   renderTodoList();
-  const on = document.querySelector('.people a.on');   // keep the active person visible on a phone
-  if (on) {
-    const box = on.parentElement;
-    box.scrollLeft = Math.max(0, Math.min(box.scrollWidth - box.clientWidth, on.offsetLeft - box.clientWidth / 2 + on.offsetWidth / 2));
-  }
 }
 function gate(title, text, buttons) {
   $('view').innerHTML = `<h1>${title}</h1><p>${esc(text)}</p>` + buttons;
