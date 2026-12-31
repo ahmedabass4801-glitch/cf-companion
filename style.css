@@ -307,7 +307,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .solist span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .solist time{color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums}
 
-.gline{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.35rem;align-items:center;padding-right:.55rem;border-top:1px solid var(--line)}
+.gline{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:.35rem;align-items:center;padding-right:.55rem;border-top:1px solid var(--line)}
 .gline:first-child{border-top:0}
 .gline .pitem{border-top:0;padding-right:.2rem}
 .gname{display:block;padding:.6rem .9rem;font-size:.86rem;color:var(--text);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

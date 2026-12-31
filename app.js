@@ -420,7 +420,7 @@ const ROWS_PER_MONTH = 5, MONTHS_SHOWN = 3;
 let todo = null, openMonths = new Set(), monthsOpen = false;
 
 const mySolves = () => Object.entries(mine().s)
-  .map(([k, [name, rating, tags]]) => ({ k, name, rating, tags, date: (mine().t || {})[k] || 0 }));
+  .map(([k, [name, rating, tags]]) => ({ k, name, rating, tags, date: (mine().t || {})[k] || 0, sol: (mine().a || {})[k] || null }));
 
 function personChips(who) {
   const items = [['me', 'My TODO'], ...data.friends.map(h => [h, h]), ['general', 'General list']];
@@ -642,8 +642,9 @@ function generalRows(site) {
   const cf = site === 'Codeforces';
   const rows = data.general.map((g, i) => ({ g, gi: i })).filter(({ g }) => siteOf(g) === site).map(({ g, gi }) => {
     const href = /^https?:/i.test(g.url) ? g.url : '';
+    const k = g.k || cfKeyOf(g.url);
     return cf
-      ? { k: g.k || cfKeyOf(g.url), name: g.name || g.title || g.url, rating: g.rating || 0, tags: g.tags || [], href, gi }
+      ? { k, name: g.name || g.title || g.url, rating: g.rating || 0, tags: g.tags || [], href, gi, sol: (mine().a || {})[k] || null }
       : { name: g.title || g.url, href, gi };
   });
   /* Codeforces problems are sorted by rating, the way every other list in the app is; links keep the order he added them */
@@ -668,7 +669,7 @@ function renderGeneralList() {
   html += `<section class="panel mlist"><div class="mhead"><span>${esc(genSite)}</span><span>${shown.length} ${unit}</span></div>
     <div class="rows">${shown.map(p => `<div class="gline">${cf
       ? todoRow(p, false)
-      : `<a class="gname" href="${esc(p.href || '#')}" target="_blank" rel="noopener">${esc(p.name)}</a>`}<button type="button" class="gdel" data-del="${p.gi}">Delete</button></div>`).join('')}</div></section>`;
+      : `<a class="gname" href="${esc(p.href || '#')}" target="_blank" rel="noopener">${esc(p.name)}</a>`}${p.sol && p.sol.length ? solCell(p) : ''}<button type="button" class="gdel" data-del="${p.gi}">Delete</button>${p.sol && p.sol.length && solOpen.has(p.k) ? solPanel(p) : ''}</div>`).join('')}</div></section>`;
   el.innerHTML = html;
 }
 function generalPage() {
@@ -717,7 +718,7 @@ function todoPage(who, unsolved) {
 function solvedPage() {
   const rows = mySolves();
   todo = {
-    rows, months: true, dated: true, listTitle: 'Solved',
+    rows, months: true, dated: true, sols: true, listTitle: 'Solved',
     emptyTitle: 'No dated solves yet', emptyText: 'The first sync dates your history.', emptyAction: ''
   };
   const nowKey = monthKeyOf(Math.floor(Date.now() / 1000));
