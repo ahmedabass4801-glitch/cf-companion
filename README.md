@@ -2,12 +2,19 @@
 
 A single-page web app that keeps a TODO list of Codeforces problems for you and for the people you follow. It reads the public Codeforces API, files every submission as solved or not solved, and turns the unsolved pile into a list you can actually work through.
 
-There is no backend, no sign-up, and nothing leaves your device.
+Live at **https://ahmedabass4801-glitch.github.io/cf-companion/**. No backend, no sign-up, nothing leaves your device.
+
+![The dashboard: the next unsolved problem, activity, solved by difficulty, and the handles you follow](screenshots/dashboard.png)
+
+![The handles you follow, with the size of each of their two lists](screenshots/followed.png)
+
+![Solved history, with a link to your accepted submission on every problem](screenshots/solved.png)
 
 ## What it does
 
 - **Your TODO.** Every problem you submitted and never got accepted, with its rating and tags, easiest first.
 - **A list per followed handle**, with two tabs: what they solved that you have not, and what they tried and did not solve, so you can pick up where they got stuck.
+- **Open the solution.** Every solved problem, yours or theirs, links to the accepted submission on Codeforces, and later accepted passes sit behind a small count.
 - **A general list** for problems you want to keep by hand, separate from the automatic ones.
 - **Live refresh** every 60 seconds while the page is open, so a new submission appears without reloading.
 
@@ -20,18 +27,21 @@ For your handle and every handle you follow, the app calls `user.status` on the 
 There is no server and no account. Everything stays on your own device.
 
 - Chrome or Edge on a computer: pick a JSON file once and the app saves there. If the browser asks again, choose "Allow on every visit".
-- Other browsers and phones: data lives in the browser's storage; use Export and Import to move it between devices.
-- Clearing browser data does not delete a file you saved; reopen it with "Open my existing file".
+- Phones and browsers without the file picker: the same data is kept in the browser's own storage.
+- Clearing browser data removes that copy; a JSON file you saved is untouched, reopen it with "Open my existing file".
 
 ## Running it
 
 Hosted at https://ahmedabass4801-glitch.github.io/cf-companion/
 
-Any static host works for your own copy: put the five files in one folder and serve it.
+Any static host works for your own copy: put the files in one folder and serve it.
 
 ## Files
 
-- `index.html`: page shell and navigation
+- `index.html`: page shell, head metadata, and navigation
 - `app.js`: Codeforces API calls, the solved/not-solved split, and the views
 - `style.css`: styling
 - `icon.png`: app icon
+- `og-image.png`: the preview image a shared link shows
+- `robots.txt`, `sitemap.xml`: crawl rules and the one page in the sitemap
+- `screenshots/`: the images at the top of this file

@@ -3,8 +3,29 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Codeforces Companion</title>
+    <title>Codeforces Companion — your unsolved Codeforces problems in one TODO list</title>
+    <meta name="description" content="A TODO list of the Codeforces problems you submitted and never solved, plus what the handles you follow solved and where they got stuck. No sign-up, no server: your data stays on your device.">
+    <link rel="canonical" href="https://ahmedabass4801-glitch.github.io/cf-companion/">
+    <meta name="author" content="Ahmed Abass">
+    <meta name="theme-color" content="#12151a">
+    <meta name="robots" content="index, follow">
     <link rel="icon" href="icon.png">
+    <link rel="apple-touch-icon" href="icon.png">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Codeforces Companion">
+    <meta property="og:title" content="Codeforces Companion">
+    <meta property="og:description" content="Your unsolved Codeforces problems in one TODO list, and what the handles you follow solved or got stuck on.">
+    <meta property="og:url" content="https://ahmedabass4801-glitch.github.io/cf-companion/">
+    <meta property="og:image" content="https://ahmedabass4801-glitch.github.io/cf-companion/og-image.png">
+    <meta property="og:image:type" content="image/png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="The Codeforces Companion dashboard: the next unsolved problem, an activity heatmap, and the handles you follow with their solved and failed lists.">
+    <meta property="og:locale" content="en_US">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Codeforces Companion">
+    <meta name="twitter:description" content="Your unsolved Codeforces problems in one TODO list, and what the handles you follow solved or got stuck on.">
+    <meta name="twitter:image" content="https://ahmedabass4801-glitch.github.io/cf-companion/og-image.png">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -26,10 +47,18 @@
         <a href="#followed" data-nav="followed">Followed</a>
         <a href="#notes" data-nav="notes" id="nav-notes" hidden>Notifications <b class="n" id="nav-notes-n"></b></a>
     </nav>
-    <main id="view">Loading…</main>
+    <main id="view">
+        <h2>Codeforces Companion</h2>
+        <p>Codeforces Companion turns your Codeforces submissions into a TODO list. Every problem you submitted and never got accepted is filed with its rating and tags, easiest first, so the next problem to solve is always in front of you.</p>
+        <p>Follow any Codeforces handle and you get two lists side by side: the problems that handle solved and you have not, each one opening their accepted submission, and the problems they tried and could not solve. A general list holds problems you want to keep by hand.</p>
+        <p>Everything runs in your browser against the public Codeforces API. There is no sign-up and no server, and your data stays on your device.</p>
+    </main>
     <footer class="foot">
         <span>Codeforces Companion · Made by Ahmad Abass</span>
-        <a href="https://github.com/ahmedabass4801-glitch/cf-companion" target="_blank" rel="noopener noreferrer">View on GitHub</a>
+        <span class="footlinks">
+            <a href="https://codeforces.com/profile/3bsoo" target="_blank" rel="noopener noreferrer">3bsoo on Codeforces</a>
+            <a href="https://github.com/ahmedabass4801-glitch/cf-companion" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </span>
     </footer>
 </div>
 <script src="app.js"></script>

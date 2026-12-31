@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ahmedabass4801-glitch.github.io/cf-companion/sitemap.xml
