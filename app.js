@@ -43,7 +43,7 @@ async function useFile(handle) {
   await put('file', handle);
   await save(); start();
 }
-function start() { error = ''; render(true); sync(); setInterval(sync, 60000); }
+function start() { error = ''; render(true); checkGeneralSolves(); sync(); setInterval(sync, 60000); }
 
 /* ---------- Codeforces ---------- */
 let lastCall = 0;
@@ -70,6 +70,7 @@ function absorb(u, subs) {
       u.t ||= {};
       const ts = x.creationTimeSeconds || 0;
       if (ts && (!u.t[k] || ts < u.t[k])) u.t[k] = ts;
+      if (ts) { u.lt ||= {}; if (ts > (u.lt[k] || 0)) u.lt[k] = ts; } // the latest pass, for "solved again"
     } else if (!u.s[k]) u.f[k] = rec;
   }
   u.last = Math.min(max, testing - 1);
@@ -86,6 +87,7 @@ async function backfill(u, handle) {
       if (x.verdict !== 'OK' || !x.problem.contestId) continue;
       const k = `${x.problem.contestId}/${x.problem.index}`, ts = x.creationTimeSeconds || 0;
       if (u.s[k] && ts && (!u.t[k] || ts < u.t[k])) u.t[k] = ts;
+      if (u.s[k] && ts) { u.lt ||= {}; if (ts > (u.lt[k] || 0)) u.lt[k] = ts; }
     }
     u.bt = 1; delete u.btf;
   } catch (e) { u.btf = Date.now(); }
@@ -131,6 +133,7 @@ async function sync() {
   }
   await save(); busy = false;
   error = errors.length ? 'Sync failed. ' + errors.join(' · ') : '';
+  checkGeneralSolves();
   render();
 }
 
@@ -519,7 +522,7 @@ async function cfMeta(k) {
 }
 async function addGeneral(v) {
   const url = String(v.url || '').trim(), title = String(v.title || '').trim();
-  const g = { title: title || url, url };
+  const g = { title: title || url, url, added: Math.floor(Date.now() / 1000) };
   if (siteOf(g) === 'Codeforces') {
     const k = cfKeyOf(url);
     if (k) {
@@ -548,6 +551,49 @@ async function fillGeneral() {
   }
   if (changed) { await save(); renderGeneralList(); }
 }
+/* ---------- notifications: a General list problem he has just passed again ---------- */
+function checkGeneralSolves() {
+  if (!data || !data.me) return;
+  const lt = user(data.me).lt || {};
+  data.notes ||= [];
+  const now = Math.floor(Date.now() / 1000);
+  let changed = false;
+  for (const g of data.general) {
+    if (siteOf(g) !== 'Codeforces') continue;
+    const k = g.k || cfKeyOf(g.url);
+    if (!k) continue;
+    /* a link saved before this version has no added date: start its clock now, so nothing old fires */
+    if (!g.added) { g.added = now; changed = true; continue; }
+    const t = lt[k] || 0;
+    if (t > g.added && t > (g.solved || 0) && !data.notes.some(n => n.url === g.url)) {
+      data.notes.push({ url: g.url, k, name: g.name || g.title || k, rating: g.rating || 0, tags: g.tags || [], ts: t });
+      g.solved = t;
+      changed = true;
+    }
+  }
+  const kept = data.notes.filter(n => data.general.some(g => g.url === n.url));
+  if (kept.length !== data.notes.length) { data.notes = kept; changed = true; }
+  if (changed) { save(); fillNav(); render(); }
+}
+function fillNav() {
+  const a = $('nav-notes');
+  if (!a) return;
+  const n = (data && data.notes ? data.notes.length : 0);
+  a.hidden = !n;
+  $('nav-notes-n').textContent = n > 1 ? n : '';
+}
+function notesPage() {
+  const notes = data.notes || [];
+  if (!notes.length) return `<h1>Notifications</h1><div class="emptybox"><b>Nothing to show</b><p>This tab appears when you pass a problem that is in your General list.</p></div>`;
+  return `<h1>Notifications</h1>
+    <div class="listhead"><span>Problems you passed again after adding them to the General list</span><span>${notes.length} ${notes.length === 1 ? 'notification' : 'notifications'}</span></div>
+    <section class="panel mlist">${notes.map(n => `<div class="note ${color(n.rating)}">
+      <p class="notehead"><i>${n.rating || '—'}</i><b>${esc((n.k || '').replace('/', '') + ' ' + n.name)}</b><em>${esc(when(n.ts))}</em></p>
+      <p class="notetext">You solved this one. It is still in your General list, do you want to delete it?</p>
+      <div class="noteacts"><button type="button" class="primary" data-notedel="${esc(n.url)}">Delete from General list</button><button type="button" data-notedismiss="${esc(n.url)}">Dismiss</button></div>
+    </div>`).join('')}</section>`;
+}
+
 let genSite = '';
 function generalSites() {
   const out = [];
@@ -683,12 +729,13 @@ function fillHeader() {
     chip.hidden = true;
     $('who-meta').textContent = 'Your problems, your TODO, your friends’ progress.';
   }
+  fillNav();
   const days = me ? daily(me) : {}, s = me ? streakOf(days) : 0;
   $('who-streak').hidden = !s;
   $('streak-num').textContent = s;
 }
 function setNav(page) {
-  const key = page === 'todo' ? 'todo' : page === 'solved' ? 'solved' : page === 'followed' ? 'followed' : 'dashboard';
+  const key = page === 'todo' ? 'todo' : page === 'solved' ? 'solved' : page === 'followed' ? 'followed' : page === 'notes' ? 'notes' : 'dashboard';
   for (const a of document.querySelectorAll('#nav a')) a.classList.toggle('on', a.dataset.nav === key);
 }
 function render(force) {
@@ -699,7 +746,7 @@ function render(force) {
     ? '<h1>Welcome</h1><form id="me" class="filters"><input name="handle" placeholder="Your Codeforces handle" required><button class="primary">Start</button></form>'
     : page === 'todo' ? todoPage(who, sub === 'unsolved')
       : page === 'solved' ? solvedPage()
-        : page === 'followed' ? followedPage() : dashboard();
+        : page === 'followed' ? followedPage() : page === 'notes' ? notesPage() : dashboard();
   $('view').innerHTML = (error ? `<div class="banner">${esc(error)}</div>` : '') + body;
   renderTodoList();
   renderGeneralList();
@@ -711,6 +758,10 @@ function gate(title, text, buttons) {
 const chooser = text => gate('Where should your data be saved?', text, '<button class="primary" data-act="create">Create a data file</button> <button data-act="open">Open my existing file</button>');
 
 /* ---------- actions ---------- */
+function afterNote() {
+  if (!(data.notes || []).length && location.hash === '#notes') location.hash = '#todo/general';
+  else render(true);
+}
 const actions = {
   create: async () => useFile(await showSaveFilePicker({ suggestedName: 'cf-companion.json', types })),
   open: async () => useFile(await showOpenFilePicker({ types, mode: 'readwrite' }).then(a => a[0])),
@@ -748,9 +799,27 @@ document.addEventListener('click', async e => {
     if (f) { f.find.value = ''; f.tag.value = ''; }
     refreshList(); return;
   }
+  const noteDel = e.target.closest('[data-notedel]');
+  if (noteDel) {
+    const u = noteDel.getAttribute('data-notedel');
+    data.general = data.general.filter(g => g.url !== u);
+    data.notes = (data.notes || []).filter(n => n.url !== u);
+    await save(); afterNote(); return;
+  }
+  const noteOff = e.target.closest('[data-notedismiss]');
+  if (noteOff) {
+    const u = noteOff.getAttribute('data-notedismiss');
+    data.notes = (data.notes || []).filter(n => n.url !== u);
+    await save(); afterNote(); return;
+  }
   const del = e.target.closest('[data-del]');
   if (del) {
-    if (confirm('Delete this link?')) { data.general.splice(+del.getAttribute('data-del'), 1); await save(); render(true); }
+    if (confirm('Delete this link?')) {
+      const gone = data.general[+del.getAttribute('data-del')];
+      data.general.splice(+del.getAttribute('data-del'), 1);
+      if (gone) data.notes = (data.notes || []).filter(n => n.url !== gone.url);
+      await save(); render(true);
+    }
     return;
   }
   const { act, unfollow } = e.target.dataset;
