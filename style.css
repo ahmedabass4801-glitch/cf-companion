@@ -345,3 +345,10 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   .solcell{align-self:end;padding-bottom:.5rem}
   .solbtn{font-size:.62rem;padding:.16rem .38rem}
   }
+
+/* the plain-language block at the bottom: real text for people arriving from a search */
+.about{margin-top:2.2rem;border-top:1px solid var(--line);padding-top:1.2rem;color:var(--muted);font-size:.86rem;line-height:1.65}
+.about h2{font-size:.95rem;color:var(--text);margin-bottom:.5rem}
+.about p{margin:0 0 .8rem}
+.about .ar{font-size:.92rem;line-height:1.9;color:var(--muted);text-align:right}
+@media (max-width:560px){ .about{font-size:.82rem} .about .ar{font-size:.88rem} }
