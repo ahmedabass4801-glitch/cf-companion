@@ -396,7 +396,7 @@ function personChips(who) {
   return `<div class="people">${items.map(([k, label]) => {
     /* the chip counts the two lists he can open for that person: Solved plus Failed */
     const n = k === 'general' ? data.general.length
-      : k === 'me' ? Object.keys(mine().s).length + problems('me', false).length
+      : k === 'me' ? problems('me', false).length
         : problems(k, false).length + problems(k, true).length;
     return `<a class="${who === k ? 'on' : ''}" href="#todo/${esc(k)}">${esc(label)}<b class="n">${n}</b></a>`;
   }).join('')}</div>`;
@@ -448,7 +448,7 @@ function renderTodoList() {
     el.innerHTML = html + `<div class="emptybox"><b>${empty[0]}</b><p>${empty[1]}</p>${empty[2]}</div>`;
     return;
   }
-  if (todo.kind === 'solved') {
+  if (todo.months) {
     const sorted = shown.slice().sort((a, b) => b.date - a.date);
     const groups = new Map();
     for (const p of sorted) {
@@ -472,7 +472,7 @@ function renderTodoList() {
     const sorted = shown.slice().sort((a, b) => (a.rating || 1e9) - (b.rating || 1e9));
     html += `<section class="panel mlist">
       <div class="mhead"><span>${esc(todo.listTitle)}</span><span>${sorted.length} ${sorted.length === 1 ? 'problem' : 'problems'}</span></div>
-      <div class="rows">${sorted.map(p => todoRow(p, false)).join('')}</div>
+      <div class="rows">${sorted.map(p => todoRow(p, todo.dated)).join('')}</div>
     </section>`;
   }
   el.innerHTML = html;
@@ -492,7 +492,7 @@ function todoPage(who, unsolved) {
   if (who === 'me') {
     const rows = problems('me', false);
     todo = {
-      rows, kind: 'plain', listTitle: 'To retry',
+      rows, months: false, dated: false, listTitle: 'To retry',
       emptyTitle: 'Nothing left to retry',
       emptyText: 'You have passed every problem you ever failed. Your solved problems are in Solved history.',
       emptyAction: '<a href="#solved">Open Solved history →</a>'
@@ -504,22 +504,22 @@ function todoPage(who, unsolved) {
   const r = ratingOf(who), solvedRows = problems(who, false), failedRows = problems(who, true);
   const rows = unsolved ? failedRows : solvedRows;
   todo = unsolved
-    ? { rows, kind: 'plain', listTitle: 'Failed', emptyTitle: who + ' has nothing failed', emptyText: 'Every problem they failed is solved now.', emptyAction: '' }
-    : { rows, kind: 'solved', listTitle: 'Solved', emptyTitle: 'Nothing new here', emptyText: 'You have solved every problem on their solved list.', emptyAction: '' };
+    ? { rows, months: false, dated: false, listTitle: 'Failed', emptyTitle: who + ' has nothing failed', emptyText: 'Every problem they failed is solved now.', emptyAction: '' }
+    : { rows, months: false, dated: true, listTitle: 'Solved', emptyTitle: 'Nothing new here', emptyText: 'You have solved every problem on their solved list.', emptyAction: '' };
   return head + `<div class="listhead"><span><b>${esc(who)}</b> · <em class="${tint(r)}">${esc(rankOf(r))}${r ? ' ' + r : ''}</em></span></div>
     <div class="seg">
       <a class="${unsolved ? '' : 'on'}" href="#todo/${esc(who)}">Solved <span class="n">${solvedRows.length}</span></a>
       <a class="${unsolved ? 'on' : ''}" href="#todo/${esc(who)}/unsolved">Failed <span class="n">${failedRows.length}</span></a>
     </div>
     <p class="hint">${unsolved ? 'Problems they tried and have not passed, easiest first. Yours are the ones marked you solved.'
-      : 'Problems they solved that you have not, newest first. The date is when they solved it.'}</p>`
+      : 'Problems they solved that you have not, sorted by rating. The date is when they solved it.'}</p>`
     + todoToolbar(rows) + '<div id="todolist"></div>';
 }
 
 function solvedPage() {
   const rows = mySolves();
   todo = {
-    rows, kind: 'solved', listTitle: 'Solved',
+    rows, months: true, dated: true, listTitle: 'Solved',
     emptyTitle: 'No dated solves yet', emptyText: 'The first sync dates your history.', emptyAction: ''
   };
   const nowKey = monthKeyOf(Math.floor(Date.now() / 1000));
