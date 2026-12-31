@@ -254,28 +254,60 @@ const bar = (label, n, max, cls, wide) => `<div class="brow${wide ? ' tagrow' : 
   + `<span class="btrack"><i class="bfill ${cls}" style="width:${max ? (n / max * 100).toFixed(1) : 0}%"></i></span><span class="bnum">${n}</span></div>`;
 
 /* ---------- the dashboard ---------- */
-function nextUpCard() {
-  const list = nextUp();
-  if (!list.length) {
-    return `<div class="card lead"><p class="eyebrow">Next up</p><p class="ptitle">Nothing waiting</p>
-      <p class="why">You have solved every problem you failed. Follow someone, or keep your own list going.</p>
-      <a class="go" href="#todo/me">Open TODO lists</a></div>`;
+/* Next up rotates: a random problem from a band around his level, a fresh one every few seconds. */
+const NEXTUP_EVERY = 7000;
+let nextUpTimer = null, nextUpKey = '';
+function nextUpBand() {
+  const r = ratingOf(data.me) || 1200, pool = nextUp();
+  for (const pad of [250, 500]) {
+    const lo = r - pad, hi = r + pad, hit = pool.filter(p => !p.rating || (p.rating >= lo && p.rating <= hi));
+    if (hit.length >= 4) return { list: hit, lo, hi, banded: true };
   }
-  const p = list[0], r = ratingOf(data.me), bp = p.rating ? bandProgress(p.rating) : null;
-  const why = [];
+  return { list: pool, lo: 0, hi: 0, banded: false };
+}
+function nextUpPicks() {
+  const { list, lo, hi, banded } = nextUpBand();
+  if (!list.length) return { lead: null, alts: [], total: 0, lo, hi, banded };
+  const fresh = list.filter(p => p.k !== nextUpKey), from = fresh.length ? fresh : list;
+  const lead = from[Math.floor(Math.random() * from.length)];
+  nextUpKey = lead.k;
+  const rest = list.filter(p => p.k !== lead.k);
+  for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = rest[i]; rest[i] = rest[j]; rest[j] = t; }
+  return { lead, alts: rest.slice(0, 2), total: list.length, lo, hi, banded };
+}
+function nextUpBody() {
+  const { lead: p, alts: rest, total, lo, hi, banded } = nextUpPicks();
+  if (!p) {
+    return `<p class="eyebrow">Next up</p><p class="ptitle">Nothing waiting</p>
+      <p class="why">You have solved every problem you failed. Follow someone, or keep your own list going.</p>
+      <a class="go" href="#todo/me">Open TODO lists</a>`;
+  }
+  const r = ratingOf(data.me), bp = p.rating ? bandProgress(p.rating) : null, why = [];
   if (p.rating && r) why.push(`<b>${p.rating > r ? '+' : ''}${p.rating - r} ${p.rating > r ? 'over' : 'under'} your rating</b>`);
   else if (p.rating) why.push(`<b>rated ${p.rating}</b>`);
   why.push(p.tried ? 'you tried it and it has not passed yet' : 'failed by someone you follow, never tried by you');
   if (bp && bp.touched > 1) why.push(`you have solved <b>${bp.solved} of the ${bp.touched}</b> you have touched in the ${bp.b} band`);
-  const alts = list.slice(1, 3).map(a => `<a class="alt" data-k="${esc(a.k)}" href="${url(a)}" target="_blank" rel="noopener"><i class="rating ${tint(a.rating)}">${a.rating || '—'}</i>${esc(a.k.replace('/', '') + ' ' + a.name)}</a>`).join('');
-  return `<div class="card lead">
-    <p class="eyebrow">Next up</p>
+  const alts = rest.map(a => `<a class="alt" data-k="${esc(a.k)}" href="${url(a)}" target="_blank" rel="noopener"><i class="rating ${tint(a.rating)}">${a.rating || '—'}</i>${esc(a.k.replace('/', '') + ' ' + a.name)}</a>`).join('');
+  const rule = banded
+    ? `Picked at random from the ${total} problems you failed and have not solved between ${lo} and ${hi} (your rating ± ${hi - r}). A new one every few seconds.`
+    : `Picked at random from the ${total} problems you failed and have not solved. A new one every few seconds.`;
+  return `<p class="eyebrow">Next up</p>
     <p class="ptitle"><i class="${tint(p.rating)}">${p.rating || '—'}</i> <span>${esc(p.k.replace('/', '') + ' ' + p.name)}</span></p>
     <p class="why">${why.join(', ')}.</p>
     <a class="go" data-k="${esc(p.k)}" href="${url(p)}" target="_blank" rel="noopener">Open problem</a>
     ${alts}
-    <p class="rule">Rule: of the problems you failed and have not solved, the one closest to ${r ? r + 100 : 1200} (your rating + 100) comes first.</p>
-  </div>`;
+    <p class="rule">${rule}</p>`;
+}
+const nextUpCard = () => `<div class="card lead" id="nextup">${nextUpBody()}</div>`;
+function stopNextUp() { if (nextUpTimer) { clearInterval(nextUpTimer); nextUpTimer = null; } }
+function startNextUp() {
+  stopNextUp();
+  nextUpTimer = setInterval(() => {
+    const box = $('nextup');
+    if (!box) { stopNextUp(); return; }
+    if (document.hidden) return;
+    box.innerHTML = nextUpBody();
+  }, NEXTUP_EVERY);
 }
 function solvedTile() {
   const u = mine(), total = Object.keys(u.s).length, days = daily(data.me), now = new Date();
@@ -788,6 +820,7 @@ function render(force) {
       : page === 'solved' ? solvedPage()
         : page === 'followed' ? followedPage() : page === 'notes' ? notesPage() : dashboard();
   $('view').innerHTML = (error ? `<div class="banner">${esc(error)}</div>` : '') + body;
+  $('nextup') ? startNextUp() : stopNextUp();
   renderTodoList();
   renderGeneralList();
   if (todo === null && $('genlist')) fillGeneral();
