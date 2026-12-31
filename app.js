@@ -272,8 +272,7 @@ function nextUpBody() {
       <a class="go" href="#todo/me">Open TODO lists</a>`;
   }
   const alts = rest.map(a => `<a class="alt" data-k="${esc(a.k)}" href="${url(a)}" target="_blank" rel="noopener"><i class="rating ${tint(a.rating)}">${a.rating || '—'}</i>${esc(a.k.replace('/', '') + ' ' + a.name)}</a>`).join('');
-  return `<div class="cardtop"><p class="eyebrow">try again</p>
-      <button type="button" class="reroll" data-reroll="1" title="Show another problem">random</button></div>
+  return `<p class="eyebrow">try again</p>
     <p class="ptitle"><i class="${tint(p.rating)}">${p.rating || '—'}</i> <span>${esc(p.k.replace('/', '') + ' ' + p.name)}</span></p>
     <a class="go" data-k="${esc(p.k)}" href="${url(p)}" target="_blank" rel="noopener">Open problem</a>
     ${alts}`;
@@ -825,8 +824,6 @@ const actions = {
   filters: () => { filtersOpen = !filtersOpen; render(true); },
 };
 document.addEventListener('click', async e => {
-  const reroll = e.target.closest('[data-reroll]');
-  if (reroll) { const box = $('nextup'); if (box) { box.innerHTML = nextUpBody(); startNextUp(); } return; }
   const chip = e.target.closest('[data-band]');
   if (chip) { filter.band = chip.getAttribute('data-band'); refreshList(); return; }
   const sol = e.target.closest('[data-sol]');
