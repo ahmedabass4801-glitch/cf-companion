@@ -41,7 +41,7 @@ async function useFile(handle) {
   await put('file', handle);
   await save(); start();
 }
-function start() { error = ''; render(true); sync(); setInterval(sync, 60000); }
+function start() { error = ''; render(true); sync(); setInterval(sync, 300000); }
 
 /* ---------- Codeforces ---------- */
 let lastCall = 0;
