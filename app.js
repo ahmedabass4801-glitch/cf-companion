@@ -454,10 +454,15 @@ const todoTags = p => {
 /* a followed person's accepted submission: the first pass is the link, later passes sit behind the count */
 const solUrl = (k, id) => { const c = k.split('/')[0]; return `https://codeforces.com/${+c >= 100000 ? 'gym' : 'contest'}/${c}/submission/${id}`; };
 let solOpen = new Set();
-const solCell = p => `<span class="solcell"><a class="solbtn" href="${esc(solUrl(p.k, p.sol[0][0]))}" target="_blank" rel="noopener" title="Their accepted submission">solution</a>${
-  p.sol.length > 1 ? `<button type="button" class="solcount${solOpen.has(p.k) ? ' on' : ''}" data-sol="${esc(p.k)}" title="${p.sol.length} accepted submissions">${p.sol.length}</button>` : ''}</span>`;
-const solPanel = p => `<div class="solist">${p.sol.map(([id, lang, ts], i) => `<a href="${esc(solUrl(p.k, id))}" target="_blank" rel="noopener">
-  <em class="${i ? 'again' : 'first'}">${i ? 'again' : 'first'}</em><span>${esc(lang || 'unknown language')}</span><time>${ts ? esc(longDate(ts)) : ''}</time></a>`).join('')}</div>`;
+const solCell = p => `<span class="solcell"><i class="solsep" aria-hidden="true">|</i>`
+  + `<button type="button" class="solbtn${solOpen.has(p.k) ? ' on' : ''}" data-sol="${esc(p.k)}" aria-expanded="${solOpen.has(p.k)}" title="Open the accepted submissions">solution</button></span>`;
+/* every accepted pass, newest first; the one that passed the problem first is marked */
+const solPanel = p => {
+  const byTime = (a, b) => (b[2] || 0) - (a[2] || 0) || Number(b[0]) - Number(a[0]);
+  const list = p.sol.slice().sort(byTime), firstId = p.sol.slice().sort(byTime)[p.sol.length - 1][0];
+  return `<div class="solist">${list.map(([id, lang, ts]) => `<a href="${esc(solUrl(p.k, id))}" target="_blank" rel="noopener">
+  <em class="${id === firstId ? 'first' : 'again'}">${id === firstId ? 'first' : 'again'}</em><span>${esc(lang || 'unknown language')}</span><time>${ts ? esc(longDate(ts)) : ''}</time></a>`).join('')}</div>`;
+};
 const todoRow = (p, dated) => `<a class="pitem${dated ? '' : ' plain'} ${color(p.rating)}" data-k="${esc(p.k)}" href="${esc(p.href || url(p))}" target="_blank" rel="noopener">
   <i class="rate">${p.rating || '—'}</i>
   <span class="pname"><i>${esc(p.k.replace('/', ''))}</i><span>${esc(p.name)}</span>${p.mine ? '<b class="mine">you solved</b>' : ''}</span>
