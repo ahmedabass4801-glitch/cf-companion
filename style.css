@@ -288,6 +288,25 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .emptybox a{color:var(--accent)}
 .emptybox button{margin-top:.8rem}
 
+/* a followed person's solved row: the row itself, then the solution control beside it */
+.rowline{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding-right:.55rem;border-top:1px solid var(--line)}
+.rowline:first-child{border-top:0}
+.rowline .pitem{border-top:0;padding-right:.2rem}
+.solcell{display:flex;align-items:center;gap:.25rem}
+.solbtn{font-size:.68rem;padding:.22rem .45rem;border-radius:99px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.solbtn:hover{color:var(--text);border-color:var(--line2)}
+.solcount{font-size:.68rem;line-height:1.35;padding:0 .35rem;border-radius:99px;border:1px solid var(--line);background:var(--panel2);
+  color:var(--dim);font-variant-numeric:tabular-nums;cursor:pointer}
+.solcount:hover{color:var(--text);border-color:var(--line2)}
+.solcount.on{color:var(--accent);border-color:var(--accent)}
+.solist{grid-column:1 / -1;display:flex;flex-direction:column;padding:.1rem .75rem .55rem;margin-top:.15rem;border-top:1px dashed var(--line)}
+.solist a{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.45rem;align-items:baseline;font-size:.74rem;color:var(--muted);padding:.14rem 0}
+.solist a:hover{color:var(--text)}
+.solist em{font-style:normal;font-size:.6rem;letter-spacing:.07em;text-transform:uppercase;color:var(--dim)}
+.solist em.first{color:var(--accent)}
+.solist span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.solist time{color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums}
+
 .gline{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.35rem;align-items:center;padding-right:.55rem;border-top:1px solid var(--line)}
 .gline:first-child{border-top:0}
 .gline .pitem{border-top:0;padding-right:.2rem}
@@ -322,4 +341,9 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   .mhead{padding:.55rem .75rem}
   .listhead{font-size:.8rem}
   .gname{padding:.55rem .75rem}
+  /* the solution control keeps its own column on a phone, so it stays compact and sits on the first line */
+  .rowline{padding-right:.45rem}
+  .solcell{align-self:start;padding-top:.5rem}
+  .solbtn{font-size:.62rem;padding:.16rem .38rem}
+  .solcount{font-size:.62rem;padding:0 .28rem}
 }

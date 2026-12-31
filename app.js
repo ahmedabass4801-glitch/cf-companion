@@ -71,14 +71,24 @@ function absorb(u, subs) {
       const ts = x.creationTimeSeconds || 0;
       if (ts && (!u.t[k] || ts < u.t[k])) u.t[k] = ts;
       if (ts) { u.lt ||= {}; if (ts > (u.lt[k] || 0)) u.lt[k] = ts; } // the latest pass, for "solved again"
+      keepPass(u, k, x, ts);                                          // every pass, so a solution link can be shown
     } else if (!u.s[k]) u.f[k] = rec;
   }
   u.last = Math.min(max, testing - 1);
 }
+/* Every accepted submission, oldest first: the first one is the pass that solved the problem,
+   the others are later attempts with their language and date. Kept in the data file, nothing else. */
+function keepPass(u, k, x, ts) {
+  u.a ||= {};
+  const list = u.a[k] || (u.a[k] = []);
+  if (list.some(p => p[0] === x.id)) return;
+  list.push([x.id, x.programmingLanguage || '', ts]);
+  list.sort((a, b) => a[2] - b[2] || a[0] - b[0]);
+}
 /* One full pull, once per handle, to date the problems an older data file already holds.
    It only reads dates: solved / failed are never rewritten here. */
 async function backfill(u, handle) {
-  if (u.bt) return;
+  if (u.bt && u.ba) return; // dates and pass lists both filled
   if (u.btf && Date.now() - u.btf < 6 * 3600e3) return; // a failed pull is retried after six hours
   try {
     const subs = await api('user.status', { handle });
@@ -88,8 +98,9 @@ async function backfill(u, handle) {
       const k = `${x.problem.contestId}/${x.problem.index}`, ts = x.creationTimeSeconds || 0;
       if (u.s[k] && ts && (!u.t[k] || ts < u.t[k])) u.t[k] = ts;
       if (u.s[k] && ts) { u.lt ||= {}; if (ts > (u.lt[k] || 0)) u.lt[k] = ts; }
+      if (u.s[k]) keepPass(u, k, x, ts);
     }
-    u.bt = 1; delete u.btf;
+    u.bt = 1; u.ba = 1; delete u.btf;
   } catch (e) { u.btf = Date.now(); }
 }
 /* Contest history, for the rating, its last change and the sparkline. */
@@ -105,7 +116,7 @@ async function update(handle) {
   let subs = await api('user.status', u.last ? { handle, from: 1, count: 100 } : { handle });
   if (u.last && subs.length === 100 && subs[99].id > u.last) subs = await api('user.status', { handle });
   absorb(u, subs);
-  if (fresh) u.bt = 1; // that call was the full history
+  if (fresh) { u.bt = 1; u.ba = 1; } // that call was the full history
   else await backfill(u, handle);
   if (!u.r || Date.now() - (u.rt || 0) > RATING_TTL) await rating(u, handle);
 }
@@ -161,7 +172,7 @@ const problems = (who, unsolved) => {
   const source = who === 'me' || unsolved ? u.f : u.s;
   const skip = unsolved ? u.s : mine.s;
   return Object.entries(source).filter(([k]) => !skip[k])
-    .map(([k, [name, rating, tags]]) => ({ k, name, rating, tags, mine: unsolved && !!mine.s[k], date: (u.t || {})[k] || 0 }))
+    .map(([k, [name, rating, tags]]) => ({ k, name, rating, tags, mine: unsolved && !!mine.s[k], date: (u.t || {})[k] || 0, sol: (u.a || {})[k] || null }))
     .sort((a, b) => (a.rating || 1e9) - (b.rating || 1e9));
 };
 const ratingOf = h => { const r = user(h).r; return r && r.length ? r[r.length - 1][1] : 0; };
@@ -442,12 +453,22 @@ const todoTags = p => {
   if (p.tags.length > 2) out.push(`<em class="more" title="${esc(p.tags.join(', '))}">+${p.tags.length - 2}</em>`);
   return out.join('');
 };
+/* a followed person's accepted submission: the first pass is the link, later passes sit behind the count */
+const solUrl = (k, id) => { const c = k.split('/')[0]; return `https://codeforces.com/${+c >= 100000 ? 'gym' : 'contest'}/${c}/submission/${id}`; };
+let solOpen = new Set();
+const solCell = p => `<span class="solcell"><a class="solbtn" href="${esc(solUrl(p.k, p.sol[0][0]))}" target="_blank" rel="noopener" title="Their accepted submission">solution</a>${
+  p.sol.length > 1 ? `<button type="button" class="solcount${solOpen.has(p.k) ? ' on' : ''}" data-sol="${esc(p.k)}" title="${p.sol.length} accepted submissions">${p.sol.length}</button>` : ''}</span>`;
+const solPanel = p => `<div class="solist">${p.sol.map(([id, lang, ts], i) => `<a href="${esc(solUrl(p.k, id))}" target="_blank" rel="noopener">
+  <em class="${i ? 'again' : 'first'}">${i ? 'again' : 'first'}</em><span>${esc(lang || 'unknown language')}</span><time>${ts ? esc(longDate(ts)) : ''}</time></a>`).join('')}</div>`;
 const todoRow = (p, dated) => `<a class="pitem${dated ? '' : ' plain'} ${color(p.rating)}" data-k="${esc(p.k)}" href="${esc(p.href || url(p))}" target="_blank" rel="noopener">
   <i class="rate">${p.rating || '—'}</i>
   <span class="pname"><i>${esc(p.k.replace('/', ''))}</i><span>${esc(p.name)}</span>${p.mine ? '<b class="mine">you solved</b>' : ''}</span>
   <span class="ptags">${todoTags(p)}</span>
   ${dated ? (p.date ? `<time class="meta" title="${esc(longDate(p.date))}">${esc(shortDate(p.date))}</time>` : '<span class="meta dim">—</span>') : ''}
 </a>`;
+const listRow = p => todo.sols && p.sol && p.sol.length
+  ? `<div class="rowline">${todoRow(p, todo.dated)}${solCell(p)}${solOpen.has(p.k) ? solPanel(p) : ''}</div>`
+  : todoRow(p, todo.dated);
 
 /* the list body: band chips on top, then the rows. Re-rendered on every filter change. */
 function renderTodoList() {
@@ -482,7 +503,7 @@ function renderTodoList() {
       const g = groups.get(k), open = openMonths.has(k), show = open ? g : g.slice(0, ROWS_PER_MONTH);
       return `<section class="panel mlist">
         <div class="mhead"><span>${k === 'none' ? 'Undated' : esc(monthLabel(g[0].date))}</span><span>${g.length} solved</span></div>
-        <div class="rows">${show.map(p => todoRow(p, true)).join('')}</div>
+        <div class="rows">${show.map(listRow).join('')}</div>
         ${g.length > ROWS_PER_MONTH ? `<button type="button" class="more-btn" data-more="${k}">${open ? 'Show less' : 'Show all ' + g.length}</button>` : ''}
       </section>`;
     }).join('');
@@ -492,7 +513,7 @@ function renderTodoList() {
     const sorted = shown.slice().sort((a, b) => (a.rating || 1e9) - (b.rating || 1e9));
     html += `<section class="panel mlist">
       <div class="mhead"><span>${esc(todo.listTitle)}</span><span>${sorted.length} ${sorted.length === 1 ? 'problem' : 'problems'}</span></div>
-      <div class="rows">${sorted.map(p => todoRow(p, todo.dated)).join('')}</div>
+      <div class="rows">${sorted.map(listRow).join('')}</div>
     </section>`;
   }
   el.innerHTML = html;
@@ -682,14 +703,14 @@ function todoPage(who, unsolved) {
   const rows = unsolved ? failedRows : solvedRows;
   todo = unsolved
     ? { rows, months: false, dated: false, listTitle: 'Failed', emptyTitle: who + ' has nothing failed', emptyText: 'Every problem they failed is solved now.', emptyAction: '' }
-    : { rows, months: false, dated: true, listTitle: 'Solved', emptyTitle: 'Nothing new here', emptyText: 'You have solved every problem on their solved list.', emptyAction: '' };
+    : { rows, months: false, dated: true, listTitle: 'Solved', sols: true, emptyTitle: 'Nothing new here', emptyText: 'You have solved every problem on their solved list.', emptyAction: '' };
   return head + `<div class="listhead"><span><b>${esc(who)}</b> · <em class="${tint(r)}">${esc(rankOf(r))}${r ? ' ' + r : ''}</em></span></div>
     <div class="seg">
       <a class="${unsolved ? '' : 'on'}" href="#todo/${esc(who)}">Solved <span class="n">${solvedRows.length}</span></a>
       <a class="${unsolved ? 'on' : ''}" href="#todo/${esc(who)}/unsolved">Failed <span class="n">${failedRows.length}</span></a>
     </div>
     <p class="hint">${unsolved ? 'Problems they tried and have not passed, easiest first. Yours are the ones marked you solved.'
-      : 'Problems they solved that you have not, sorted by rating. The date is when they solved it.'}</p>`
+      : 'Problems they solved that you have not, sorted by rating. The date is when they solved it; solution opens their accepted submission.'}</p>`
     + todoToolbar(rows) + '<div id="todolist"></div>';
 }
 
@@ -791,6 +812,8 @@ const actions = {
 document.addEventListener('click', async e => {
   const chip = e.target.closest('[data-band]');
   if (chip) { filter.band = chip.getAttribute('data-band'); refreshList(); return; }
+  const sol = e.target.closest('[data-sol]');
+  if (sol) { const k = sol.getAttribute('data-sol'); solOpen.has(k) ? solOpen.delete(k) : solOpen.add(k); refreshList(); return; }
   const tab = e.target.closest('[data-site]');
   if (tab) { genSite = tab.getAttribute('data-site'); filter = {}; render(true); return; }
   const more = e.target.closest('[data-more]');
@@ -853,7 +876,7 @@ document.addEventListener('submit', async e => {
   } catch (err) { error = err.message; }
   render(true);
 });
-addEventListener('hashchange', () => { filter = {}; filtersOpen = false; openMonths = new Set(); monthsOpen = false; genSite = ''; render(true); });
+addEventListener('hashchange', () => { filter = {}; filtersOpen = false; openMonths = new Set(); monthsOpen = false; genSite = ''; solOpen = new Set(); render(true); });
 
 (async () => {
   if (!canFile) { data = parse(await get('data') || ''); return start(); }
