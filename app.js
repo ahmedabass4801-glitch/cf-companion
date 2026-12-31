@@ -265,25 +265,18 @@ function nextUpPicks() {
   return { lead, alts: rest.slice(0, 2), total: list.length };
 }
 function nextUpBody() {
-  const { lead: p, alts: rest, total } = nextUpPicks();
+  const { lead: p, alts: rest } = nextUpPicks();
   if (!p) {
     return `<p class="eyebrow">try again</p><p class="ptitle">Nothing waiting</p>
       <p class="why">You have solved every problem you failed. Follow someone, or keep your own list going.</p>
       <a class="go" href="#todo/me">Open TODO lists</a>`;
   }
-  const r = ratingOf(data.me), bp = p.rating ? bandProgress(p.rating) : null, why = [];
-  if (p.rating && r) why.push(`<b>${p.rating > r ? '+' : ''}${p.rating - r} ${p.rating > r ? 'over' : 'under'} your rating</b>`);
-  else if (p.rating) why.push(`<b>rated ${p.rating}</b>`);
-  why.push(p.tried ? 'you tried it and it has not passed yet' : 'failed by someone you follow, never tried by you');
-  if (bp && bp.touched > 1) why.push(`you have solved <b>${bp.solved} of the ${bp.touched}</b> you have touched in the ${bp.b} band`);
   const alts = rest.map(a => `<a class="alt" data-k="${esc(a.k)}" href="${url(a)}" target="_blank" rel="noopener"><i class="rating ${tint(a.rating)}">${a.rating || '—'}</i>${esc(a.k.replace('/', '') + ' ' + a.name)}</a>`).join('');
-  const rule = `Picked at random from the ${total} problems you tried and have not passed. A new one every few seconds.`;
-  return `<p class="eyebrow">try again</p>
+  return `<div class="cardtop"><p class="eyebrow">try again</p>
+      <button type="button" class="reroll" data-reroll="1" title="Show another problem">random</button></div>
     <p class="ptitle"><i class="${tint(p.rating)}">${p.rating || '—'}</i> <span>${esc(p.k.replace('/', '') + ' ' + p.name)}</span></p>
-    <p class="why">${why.join(', ')}.</p>
     <a class="go" data-k="${esc(p.k)}" href="${url(p)}" target="_blank" rel="noopener">Open problem</a>
-    ${alts}
-    <p class="rule">${rule}</p>`;
+    ${alts}`;
 }
 const nextUpCard = () => `<div class="card lead" id="nextup">${nextUpBody()}</div>`;
 function stopNextUp() { if (nextUpTimer) { clearInterval(nextUpTimer); nextUpTimer = null; } }
@@ -832,6 +825,8 @@ const actions = {
   filters: () => { filtersOpen = !filtersOpen; render(true); },
 };
 document.addEventListener('click', async e => {
+  const reroll = e.target.closest('[data-reroll]');
+  if (reroll) { const box = $('nextup'); if (box) { box.innerHTML = nextUpBody(); startNextUp(); } return; }
   const chip = e.target.closest('[data-band]');
   if (chip) { filter.band = chip.getAttribute('data-band'); refreshList(); return; }
   const sol = e.target.closest('[data-sol]');
