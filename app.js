@@ -43,7 +43,7 @@ async function useFile(handle) {
   await put('file', handle);
   await save(); start();
 }
-function start() { error = ''; render(true); checkGeneralSolves(); sync(); setInterval(sync, 60000); }
+function start() { error = ''; render(true); checkGeneralSolves(); sync(); }
 
 /* ---------- Codeforces ---------- */
 let lastCall = 0;
@@ -119,20 +119,37 @@ async function rename(h) {
   await save();
   return u.handle;
 }
+/* Codeforces allows about one call every two seconds; when it says no, wait quietly and try again */
+const isLimit = e => /call limit|too many requests|rate limit/i.test(String((e && e.message) || ''));
+let limitHits = 0, nextSync = null;
+const backoff = () => Math.min(30000 * 2 ** (limitHits - 1), 300000);
+function planSync(ms) { clearTimeout(nextSync); nextSync = setTimeout(sync, ms); }
 async function sync() {
-  if (busy || !data.me) return;
+  if (busy || !data.me) return; // a sync already running plans the next one
   busy = true; const errors = [];
+  let limited = false;
   for (let h of [data.me, ...data.friends]) {
     try { await update(h); render(); }
     catch (e) {
-      let n = h;
-      try { n = await rename(h); } catch { }
-      if (n !== h) { try { await update(n); render(); continue; } catch (e2) { errors.push(`${n}: ${e2.message}`); continue; } }
+      if (isLimit(e)) { limited = true; break; }
+      let n = h, stop = false;
+      try { n = await rename(h); } catch (e2) { if (isLimit(e2)) { limited = true; stop = true; } }
+      if (stop) break;
+      if (n !== h) {
+        try { await update(n); render(); continue; }
+        catch (e2) {
+          if (isLimit(e2)) { limited = true; break; }
+          errors.push(`${n}: ${e2.message}`); continue;
+        }
+      }
       errors.push(`${h}: ${e.message}`);
     }
   }
   await save(); busy = false;
+  /* the call limit is never shown: the page stays as it is and the retry runs behind it */
   error = errors.length ? 'Sync failed. ' + errors.join(' · ') : '';
+  limitHits = limited ? limitHits + 1 : 0;
+  planSync(limited ? backoff() : 60000);
   checkGeneralSolves();
   render();
 }
