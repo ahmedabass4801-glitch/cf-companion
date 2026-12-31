@@ -394,8 +394,10 @@ const mySolves = () => Object.entries(mine().s)
 function personChips(who) {
   const items = [['me', 'My TODO'], ...data.friends.map(h => [h, h]), ['general', 'General list']];
   return `<div class="people">${items.map(([k, label]) => {
-    const u = k === 'general' ? null : user(k === 'me' ? data.me : k);
-    const n = u ? Object.keys(u.s).length + Object.keys(u.f).length : data.general.length;
+    /* the chip counts the two lists he can open for that person: Solved plus Failed */
+    const n = k === 'general' ? data.general.length
+      : k === 'me' ? Object.keys(mine().s).length + problems('me', false).length
+        : problems(k, false).length + problems(k, true).length;
     return `<a class="${who === k ? 'on' : ''}" href="#todo/${esc(k)}">${esc(label)}<b class="n">${n}</b></a>`;
   }).join('')}</div>`;
 }
@@ -499,13 +501,12 @@ function todoPage(who, unsolved) {
       <a href="#solved">${Object.keys(mine().s).length} solved in Solved history →</a></div>`
       + todoToolbar(rows) + '<div id="todolist"></div>';
   }
-  const u = user(who), r = ratingOf(who), solvedRows = problems(who, false), failedRows = problems(who, true);
+  const r = ratingOf(who), solvedRows = problems(who, false), failedRows = problems(who, true);
   const rows = unsolved ? failedRows : solvedRows;
   todo = unsolved
     ? { rows, kind: 'plain', listTitle: 'Failed', emptyTitle: who + ' has nothing failed', emptyText: 'Every problem they failed is solved now.', emptyAction: '' }
     : { rows, kind: 'solved', listTitle: 'Solved', emptyTitle: 'Nothing new here', emptyText: 'You have solved every problem on their solved list.', emptyAction: '' };
-  return head + `<div class="listhead"><span><b>${esc(who)}</b> · <em class="${tint(r)}">${esc(rankOf(r))}${r ? ' ' + r : ''}</em></span>
-    <span>${Object.keys(u.s).length} solved · ${Object.keys(u.f).length} failed</span></div>
+  return head + `<div class="listhead"><span><b>${esc(who)}</b> · <em class="${tint(r)}">${esc(rankOf(r))}${r ? ' ' + r : ''}</em></span></div>
     <div class="seg">
       <a class="${unsolved ? '' : 'on'}" href="#todo/${esc(who)}">Solved <span class="n">${solvedRows.length}</span></a>
       <a class="${unsolved ? 'on' : ''}" href="#todo/${esc(who)}/unsolved">Failed <span class="n">${failedRows.length}</span></a>
