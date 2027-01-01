@@ -97,10 +97,15 @@ nav a.on{background:var(--panel2);color:var(--text);box-shadow:inset 0 -2px 0 va
   -webkit-mask-image:linear-gradient(180deg,transparent 0,#000 14px,#000 calc(100% - 14px),transparent 100%);
   mask-image:linear-gradient(180deg,transparent 0,#000 14px,#000 calc(100% - 14px),transparent 100%)}
 .looptrack{animation:loopup var(--dur,40s) linear infinite}
+.loop:not(.on){-webkit-mask-image:none;mask-image:none}
 .loop:not(.on) .looptrack{animation:none}
 .loop:not(.on) .loopset[aria-hidden]{display:none}
 .loop.paused .looptrack{animation-play-state:paused}
 @keyframes loopup{from{transform:translateY(0)}to{transform:translateY(-50%)}}
+/* recent solves fills its panel to the bottom and drops the oldest off it; it never wraps */
+.fill{max-height:var(--looph,300px);overflow:hidden;
+  -webkit-mask-image:linear-gradient(180deg,#000 0,#000 calc(100% - 18px),transparent 100%);
+  mask-image:linear-gradient(180deg,#000 0,#000 calc(100% - 18px),transparent 100%)}
 @media(prefers-reduced-motion:reduce){
   .loop{overflow-y:auto;max-height:var(--looph,300px)}
   .looptrack{animation:none}
@@ -109,7 +114,7 @@ nav a.on{background:var(--panel2);color:var(--text);box-shadow:inset 0 -2px 0 va
 
 .brow{display:grid;grid-template-columns:52px 1fr 34px;align-items:center;gap:.55rem;padding:.16rem 0}
 .blab{font-size:.76rem;color:var(--muted);font-variant-numeric:tabular-nums}
-.brow.tagrow{grid-template-columns:96px 1fr 30px}
+.brow.tagrow{grid-template-columns:150px 1fr 34px}
 .blab.tag{font-size:.74rem;color:var(--text);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .btrack{height:8px;background:var(--panel2);border-radius:99px;overflow:hidden}
 .bfill{display:block;height:100%;border-radius:99px;background:currentColor}
@@ -355,6 +360,8 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   .mhead{padding:.55rem .75rem}
   .listhead{font-size:.8rem}
   .gname{padding:.55rem .75rem}
+  .brow.tagrow{grid-template-columns:118px 1fr 28px}
+  .blab.tag{font-size:.7rem}
   /* the solution control keeps its own column on a phone and sits on the tags line: tags | solution */
   .rowline{padding-right:.45rem}
   .solcell{align-self:end;padding-bottom:.5rem}

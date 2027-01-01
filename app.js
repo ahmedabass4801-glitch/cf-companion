@@ -413,7 +413,7 @@ function byDifficulty() {
   const total = [...counts.values()].reduce((a, b) => a + b, 0);
   if (!keys.length) return `<section class="panel"><h2>Solved by difficulty</h2><div class="body"><p class="empty">Nothing solved yet.</p></div></section>`;
   return `<section class="panel"><h2>Solved by difficulty <span>${total} total</span></h2><div class="body">
-    ${keys.map(b => bar(b ? String(b) : 'unrated', counts.get(b), max, 'bfill ' + tint(b))).join('')}</div></section>`;
+    ${loop(keys.map(b => bar(b ? String(b) : 'unrated', counts.get(b), max, 'bfill ' + tint(b))).join(''))}</div></section>`;
 }
 function activityPanel() {
   const days = daily(data.me), now = new Date();
@@ -509,21 +509,21 @@ function missedPanel() {
   const list = missed(), show = list.slice(0, 8), r = ratingOf(data.me);
   const head = `<section class="panel"><h2>They failed, you haven't tried <span>${r ? 'at your level' : 'all ratings'}</span></h2><div class="body">`;
   if (!list.length) return head + `<p class="empty">Nothing here yet: every problem your friends failed is one you have tried.</p></div></section>`;
-  return head + show.map(p => `<a class="prow" data-k="${esc(p.k)}" href="${url(p)}" target="_blank" rel="noopener"><i class="rating ${tint(p.rating)}">${p.rating || '—'}</i>
+  return head + loop(show.map(p => `<a class="prow" data-k="${esc(p.k)}" href="${url(p)}" target="_blank" rel="noopener"><i class="rating ${tint(p.rating)}">${p.rating || '—'}</i>
     <span class="pname">${esc(p.k.replace('/', '') + ' ' + p.name)}</span>
     <span class="pwho">failed by ${esc(p.by.join(', '))}</span></a>`).join('')
-    + (list.length > show.length ? `<p class="empty">${list.length - show.length} more in the same range.</p>` : '')
+    + (list.length > show.length ? `<p class="empty">${list.length - show.length} more in the same range.</p>` : ''))
     + `</div></section>`;
 }
 function recentPanel() {
   const u = mine();
   const rows = Object.entries(u.t || {}).filter(([k]) => u.s[k])
     .map(([k, ts]) => ({ k, ts, name: u.s[k][0], rating: u.s[k][1], tags: u.s[k][2] }))
-    .sort((a, b) => b.ts - a.ts).slice(0, 6);
+    .sort((a, b) => b.ts - a.ts).slice(0, 40);
   if (!rows.length) return `<section class="panel"><h2>Recent solves</h2><div class="body"><p class="empty">No dated solves yet. The first sync dates your history.</p></div></section>`;
   return `<section class="panel"><h2>Recent solves <span>${rows.length ? when(rows[0].ts) : ''}</span></h2><div class="body">
-    <ul class="timeline">${rows.map(p => `<li class="ev-solved"><time>${when(p.ts)}</time><a class="rrow" data-k="${esc(p.k)}" href="${url(p)}" target="_blank" rel="noopener">
-      <i class="rating ${tint(p.rating)}">${p.rating || '—'}</i><span class="rname">${esc(p.k.replace('/', '') + ' ' + p.name)}</span></a></li>`).join('')}</ul>
+    <div class="fill"><ul class="timeline">${rows.map(p => `<li class="ev-solved"><time>${when(p.ts)}</time><a class="rrow" data-k="${esc(p.k)}" href="${url(p)}" target="_blank" rel="noopener">
+      <i class="rating ${tint(p.rating)}">${p.rating || '—'}</i><span class="rname">${esc(p.k.replace('/', '') + ' ' + p.name)}</span></a></li>`).join('')}</ul></div>
   </div></section>`;
 }
 function dashboard() {
