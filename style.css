@@ -92,49 +92,20 @@ nav a.on{background:var(--panel2);color:var(--text);box-shadow:inset 0 -2px 0 va
 .panel h2 span{font-size:.72rem;letter-spacing:0;text-transform:none;color:var(--dim);text-align:right}
 .panel .body{margin-top:.75rem}
 
-/* ---------- the wheel: a list that outgrew its panel ---------- */
-.wheel{position:relative;width:100%;height:0;margin:.4rem auto 0;touch-action:pan-y}
-.wring{position:absolute;left:50%;top:50%;width:0;height:0;animation:wspin var(--dur,95s) linear infinite}
-.wslot{position:absolute;left:0;top:0;width:max-content;transform:translate(calc(-50% + var(--x,0px)),calc(-50% + var(--y,0px)))}
-.wup{width:max-content;animation:wspin-back var(--dur,95s) linear infinite}
-.wpill{display:inline-flex;align-items:center;gap:.3rem;width:max-content;max-width:9.2em;padding:.2em .34em;border-radius:8px;
-  border:1px solid var(--line2);background:var(--panel2);font-size:.64rem;line-height:1.2;text-align:left;
-  transform:scale(var(--pscale,1));transform-origin:50% 50%}
-.wtag{background:linear-gradient(rgba(91,140,255,calc(.04 + var(--share,0) * .2)),rgba(91,140,255,calc(.04 + var(--share,0) * .2))),var(--panel2)}
-.wtag{gap:.34rem;max-width:100%}
-.wname{color:var(--text);opacity:.92;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.wnum{font-style:normal;font-size:.6rem;color:var(--muted);font-variant-numeric:tabular-nums;flex:0 0 auto}
-.wwho{border-color:#33405a;max-width:100%;flex-direction:column;align-items:stretch;gap:.12rem}
-.wtop{display:flex;align-items:baseline;justify-content:space-between;gap:.45rem}
-.wwho b{font-weight:600;font-size:.74rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.wwho .wtop i{font-style:normal;font-weight:700;font-size:.68rem;font-variant-numeric:tabular-nums}
-.wcounts{font-size:.6rem;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.01em}
-.wcounts i{font-style:normal;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
-.wcounts u{text-decoration:none;margin:0 .18em}
-.wwho:hover{border-color:var(--accent);background:#243044}
-.wguide{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:50%;
-  border:1px solid rgba(255,255,255,.07);pointer-events:none}
-.whub[hidden]{display:none}
-.whub{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;place-content:center;justify-items:center;
-  gap:.1rem;border-radius:50%;pointer-events:none;
-  background:radial-gradient(circle at 50% 34%,rgba(91,140,255,.16),rgba(91,140,255,.035) 72%);border:1px solid rgba(91,140,255,.2)}
-.whub b{font-size:1.1rem;font-weight:680;line-height:1;letter-spacing:-.02em}
-.whub span{font-size:.58rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
-.panel.wheelpanel{display:flex;flex-direction:column}
-.panel.wheelpanel .body{flex:1 1 auto;display:flex;flex-direction:column;justify-content:center}
-.wheel.paused .wring,.wheel.paused .wup{animation-play-state:paused}
-@keyframes wspin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
-@keyframes wspin-back{from{transform:rotate(0deg)}to{transform:rotate(-360deg)}}
-@media(max-width:520px){.wpill{max-width:10.2em;font-size:.6rem}
-  .wwho .wtop i{display:none} .wwho b{font-size:.68rem;white-space:normal;overflow-wrap:anywhere;line-height:1.15}
-  .wcounts{font-size:.56rem;white-space:normal;line-height:1.25}
-  .wcounts span{display:block} .wcounts u{display:none}}
-@media(prefers-reduced-motion:reduce){.wring,.wup{animation:none}}
-/* if a wheel ever cannot be laid out, the items fall back to a plain wrapped row rather than vanish */
-.wheel.flat{height:auto !important}
-.wheel.flat .wring{position:static;width:auto;height:auto;animation:none;display:flex;flex-wrap:wrap;gap:.35rem}
-.wheel.flat .wslot{position:static;transform:none}
-.wheel.flat .wup{animation:none}
+/* ---------- the loop: a list that outgrew its panel ---------- */
+.loop{position:relative;max-height:var(--looph,300px);overflow:hidden;
+  -webkit-mask-image:linear-gradient(180deg,transparent 0,#000 14px,#000 calc(100% - 14px),transparent 100%);
+  mask-image:linear-gradient(180deg,transparent 0,#000 14px,#000 calc(100% - 14px),transparent 100%)}
+.looptrack{animation:loopup var(--dur,40s) linear infinite}
+.loop:not(.on) .looptrack{animation:none}
+.loop:not(.on) .loopset[aria-hidden]{display:none}
+.loop.paused .looptrack{animation-play-state:paused}
+@keyframes loopup{from{transform:translateY(0)}to{transform:translateY(-50%)}}
+@media(prefers-reduced-motion:reduce){
+  .loop{overflow-y:auto;max-height:var(--looph,300px)}
+  .looptrack{animation:none}
+  .loop .loopset[aria-hidden]{display:none}
+}
 
 .brow{display:grid;grid-template-columns:52px 1fr 34px;align-items:center;gap:.55rem;padding:.16rem 0}
 .blab{font-size:.76rem;color:var(--muted);font-variant-numeric:tabular-nums}
