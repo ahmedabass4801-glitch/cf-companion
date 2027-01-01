@@ -198,12 +198,18 @@ function describeFailure(errors) {
   const tail = kind === 'api' ? '' : ' Nothing saved here was changed.';
   return base + tail + (wait > 0 ? ` Next try in about ${waitText(wait)}.` : '');
 }
+/* a cheap fingerprint of one handle's saved state, so an unchanged sync does not redraw the page */
+function dataSig(h) {
+  const u = data.users[h];
+  if (!u) return '';
+  return [Object.keys(u.s || {}).length, Object.keys(u.f || {}).length, Object.keys(u.t || {}).length, u.last || 0, u.r || 0, u.rt || 0].join(':');
+}
 async function sync() {
   if (busy || !data || !data.me) return;
   busy = true; fillHeader();
   const errors = [];
   for (let h of [data.me, ...data.friends]) {
-    try { await update(h); render(); }
+    try { const was = dataSig(h); await update(h); if (dataSig(h) !== was) render(); }
     catch (e) {
       /* a renamed handle is the only case worth a second call: a network or limit failure is not */
       if (isLimit(e) || (e && e.kind && e.kind !== 'api')) { errors.push({ h, e }); break; }
@@ -211,7 +217,7 @@ async function sync() {
       try { n = await rename(h); } catch (e2) { e = e2; stop = true; }
       if (stop) { errors.push({ h, e }); break; }
       if (n !== h) {
-        try { await update(n); render(); continue; }
+        try { const was2 = dataSig(n); await update(n); if (dataSig(n) !== was2) render(); continue; }
         catch (e2) { errors.push({ h: n, e: e2 }); if (isLimit(e2)) break; }
       } else errors.push({ h, e });
     }
@@ -427,7 +433,7 @@ function byDifficulty() {
   const total = [...counts.values()].reduce((a, b) => a + b, 0);
   if (!keys.length) return `<section class="panel"><h2>Solved by difficulty</h2><div class="body"><p class="empty">Nothing solved yet.</p></div></section>`;
   return `<section class="panel"><h2>Solved by difficulty <span>${total} total</span></h2><div class="body">
-    ${loop(keys.map(b => bar(b ? String(b) : 'unrated', counts.get(b), max, 'bfill ' + tint(b))).join(''))}</div></section>`;
+    ${loop(keys.map(b => bar(b ? String(b) : 'unrated', counts.get(b), max, 'bfill ' + tint(b))).join(''), 'difficulty')}</div></section>`;
 }
 function activityPanel() {
   const days = daily(data.me), now = new Date();
@@ -470,7 +476,7 @@ function tagPanel() {
   const common = all.filter(([, n]) => n >= 3);
   const weak = (common.length ? common : all).slice().sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))[0];
   const rows = all.map(([t, n]) => bar(t, n, max, 'bfill acc', true)).join('');
-  return `<section class="panel"><h2>Your tags <span>weakest: ${esc(weak[0])} · ${weak[1]}</span></h2><div class="body">${loop(rows)}</div></section>`;
+  return `<section class="panel"><h2>Your tags <span>weakest: ${esc(weak[0])} · ${weak[1]}</span></h2><div class="body">${loop(rows, 'tags')}</div></section>`;
 }
 function followedPanel() {
   if (!data.friends.length) return `<section class="panel"><h2>Followed</h2><div class="body"><p class="empty">Nobody yet. <a href="#followed">Follow a handle</a> to compare.</p></div></section>`;
@@ -483,7 +489,7 @@ function followedPanel() {
         <span class="fnum" title="Problems in their Failed list"><b>${problems(h, true).length}</b><em>failed</em></span>
       </span></a>`;
   }).join('');
-  return `<section class="panel"><h2>Followed <span>${data.friends.length} account${data.friends.length === 1 ? '' : 's'}</span></h2><div class="body">${loop(rows)}</div></section>`;
+  return `<section class="panel"><h2>Followed <span>${data.friends.length} account${data.friends.length === 1 ? '' : 's'}</span></h2><div class="body">${loop(rows, 'followed')}</div></section>`;
 }
 
 /* ---------- the loop ---------- */
@@ -491,9 +497,40 @@ function followedPanel() {
    comes back in at the bottom. The rows are laid out twice, so moving the pair up by exactly half
    its height lands copy two where copy one started and the turn has no seam. Nothing is dragged;
    touching it stops the turn, and it starts again a moment after you let go. */
-const loop = html => `<div class="loop" data-loop><div class="looptrack">`
+const LOOP_SPEED = 20;                 // px per second, the same for every list
+const loopPhase = new Map();           // list id -> how far into its turn it was, in px
+const loop = (html, id) => `<div class="loop" data-loop data-loopid="${id || ''}"><div class="looptrack">`
   + `<div class="loopset">${html}</div>`
   + `<div class="loopset" aria-hidden="true">${html.replace(/<a /g, '<a tabindex="-1" ')}</div></div></div>`;
+/* how far into its turn a running list is right now, in px, wrapped into one cycle */
+function readLoopOffset(el) {
+  const tr = el.querySelector('.looptrack'), set = el.querySelector('.loopset');
+  if (!tr || !set) return 0;
+  const setH = set.getBoundingClientRect().height;
+  if (!setH) return 0;
+  const m = getComputedStyle(tr).transform;
+  const y = m && m !== 'none' ? (parseFloat(m.split(',')[5]) || 0) : 0;
+  let off = (-y) % setH;
+  if (off < 0) off += setH;
+  return off;
+}
+/* a render throws the old markup away, so remember where every list had got to before that happens,
+   and when, so the new copy can pick up the few milliseconds that pass in between */
+function captureLoopPhases() {
+  const at = performance.now();
+  for (const el of document.querySelectorAll('.loop')) {
+    const id = el.dataset.loopid;
+    if (!id) continue;
+    loopPhase.set(id, el.classList.contains('on') ? { off: readLoopOffset(el), at } : { off: 0, at });
+  }
+}
+/* where a list should be now: its saved phase plus the time since it was saved */
+function phaseAt(id, tall) {
+  const p = loopPhase.get(id);
+  if (!p) return 0;
+  const off = p.off + (p.at ? (performance.now() - p.at) / 1000 * LOOP_SPEED : 0);
+  return tall ? off % tall : off;
+}
 function wireLoop(el) {
   let idle = 0;
   const stop = () => { clearTimeout(idle); el.classList.add('paused'); };
@@ -510,10 +547,34 @@ function startLoops() {
   for (const el of document.querySelectorAll('.loop')) {
     const set = el.querySelector('.loopset');
     if (!set) continue;
+    const id = el.dataset.loopid || '';
+    const running = el.classList.contains('on');
     const tall = set.getBoundingClientRect().height, view = el.clientHeight;
     const on = tall > view + 2;
     el.classList.toggle('on', on);
-    if (on) el.style.setProperty('--dur', Math.max(16, tall / 20).toFixed(1) + 's');
+    if (on) {
+      const dur = Math.max(16, tall / LOOP_SPEED).toFixed(1) + 's';
+      const off = running ? readLoopOffset(el) : phaseAt(id, tall);
+      const delay = (-(Math.min(off, tall) / LOOP_SPEED)).toFixed(2) + 's';
+      if (!running) {                                  // fresh markup: nothing has started yet
+        el.style.setProperty('--dur', dur);
+        el.style.setProperty('--start', delay);
+      } else if (el.style.getPropertyValue('--dur') !== dur) {
+        /* the list changed length, so its clock has to be re-based: stop it, set the new
+           length and the phase it is already at, then let it run again from there */
+        const tr = el.querySelector('.looptrack');
+        tr.style.animation = 'none';
+        void tr.offsetWidth;
+        el.style.setProperty('--dur', dur);
+        el.style.setProperty('--start', delay);
+        tr.style.animation = '';
+      }
+      loopPhase.set(id, { off, at: performance.now() });
+      if (el.matches(':hover')) el.classList.add('paused');
+    } else {
+      el.style.removeProperty('--start');
+      loopPhase.delete(id);
+    }
     if (!el.dataset.wired) { el.dataset.wired = '1'; wireLoop(el); }
   }
 }
@@ -525,7 +586,7 @@ function missedPanel() {
   if (!list.length) return head + `<p class="empty">Nothing here yet: every problem your friends failed is one you have tried.</p></div></section>`;
   return head + loop(list.map(p => `<a class="prow" data-k="${esc(p.k)}" href="${url(p)}" target="_blank" rel="noopener"><i class="rating ${tint(p.rating)}">${p.rating || '—'}</i>
     <span class="pname">${esc(p.k.replace('/', '') + ' ' + p.name)}</span>
-    <span class="pwho">failed by ${esc(p.by.join(', '))}</span></a>`).join(''))
+    <span class="pwho">failed by ${esc(p.by.join(', '))}</span></a>`).join(''), 'missed')
     + `</div></section>`;
 }
 function recentPanel() {
@@ -935,6 +996,7 @@ function render(force) {
     : page === 'todo' ? todoPage(who, sub === 'unsolved')
       : page === 'solved' ? solvedPage()
         : page === 'followed' ? followedPage() : page === 'notes' ? notesPage() : dashboard();
+  captureLoopPhases();
   $('view').innerHTML = (error ? `<div class="banner">${esc(error)}</div>` : '') + body;
   $('nextup') ? startNextUp() : stopNextUp();
   startLoops();

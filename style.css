@@ -93,10 +93,10 @@ nav a.on{background:var(--panel2);color:var(--text);box-shadow:inset 0 -2px 0 va
 .panel .body{margin-top:.75rem}
 
 /* ---------- the loop: a list that outgrew its panel ---------- */
-.loop{position:relative;max-height:var(--looph,300px);overflow:hidden;
+.loop{position:relative;max-height:var(--looph,300px);overflow:hidden;contain:paint;
   -webkit-mask-image:linear-gradient(180deg,transparent 0,#000 14px,#000 calc(100% - 14px),transparent 100%);
   mask-image:linear-gradient(180deg,transparent 0,#000 14px,#000 calc(100% - 14px),transparent 100%)}
-.looptrack{animation:loopup var(--dur,40s) linear infinite}
+.looptrack{animation:loopup var(--dur,40s) linear infinite;animation-delay:var(--start,0s);will-change:transform}
 .loop:not(.on){-webkit-mask-image:none;mask-image:none}
 .loop:not(.on) .looptrack{animation:none}
 .loop:not(.on) .loopset[aria-hidden]{display:none}
