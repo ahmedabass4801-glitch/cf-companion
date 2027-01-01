@@ -446,20 +446,31 @@ function activityPanel() {
       <span class="legend">less <i style="background:#232a33"></i><i style="background:#26406e"></i><i style="background:#3a63b8"></i><i style="background:#5b8cff"></i> more</span></div>
   </div></section>`;
 }
+/* every tag he solved on, highest count first; when the list outgrows the panel it becomes the wheel */
+const TAG_LIST_MAX = 8, FOLLOW_LIST_MAX = 10;
 function tagPanel() {
   const u = mine(), counts = new Map();
   for (const k in u.s) for (const t of (u.s[k][2] || [])) counts.set(t, (counts.get(t) || 0) + 1);
-  const top = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8);
-  if (!top.length) return `<section class="panel"><h2>Your tags</h2><div class="body"><p class="empty">Nothing tagged yet.</p></div></section>`;
-  const max = top[0][1];
-  const common = [...counts.entries()].filter(([, n]) => n >= 3);
-  const weak = (common.length ? common : [...counts.entries()]).sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))[0];
-  return `<section class="panel"><h2>Your tags <span>weakest: ${esc(weak[0])} · ${weak[1]}</span></h2><div class="body">
-    ${top.map(([t, n]) => bar(t, n, max, 'bfill acc', true)).join('')}</div></section>`;
+  const all = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  if (!all.length) return `<section class="panel"><h2>Your tags</h2><div class="body"><p class="empty">Nothing tagged yet.</p></div></section>`;
+  const max = all[0][1];
+  const common = all.filter(([, n]) => n >= 3);
+  const weak = (common.length ? common : all).slice().sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))[0];
+  const wheeled = all.length > TAG_LIST_MAX;
+  const body = wheeled
+    ? wheelHTML('tags', all.map(([t, n]) => ({ label: t, num: n, share: max ? n / max : 0 })))
+    : all.map(([t, n]) => bar(t, n, max, 'bfill acc', true)).join('');
+  return `<section class="panel${wheeled ? ' wheelpanel' : ''}"><h2>Your tags <span>weakest: ${esc(weak[0])} · ${weak[1]}</span></h2><div class="body">${body}</div></section>`;
 }
 function followedPanel() {
   if (!data.friends.length) return `<section class="panel"><h2>Followed</h2><div class="body"><p class="empty">Nobody yet. <a href="#followed">Follow a handle</a> to compare.</p></div></section>`;
-  return `<section class="panel"><h2>Followed <span>${data.friends.length} account${data.friends.length === 1 ? '' : 's'}</span></h2><div class="body">
+  const head = `<h2>Followed <span>${data.friends.length} account${data.friends.length === 1 ? '' : 's'}</span></h2>`;
+  if (data.friends.length > FOLLOW_LIST_MAX) {
+    return `<section class="panel wheelpanel">${head}<div class="body">${wheelHTML('followed', data.friends.map(h => ({
+      handle: h, rating: ratingOf(h), max: maxRatingOf(h), solved: problems(h, false).length, failed: problems(h, true).length,
+    })))}</div></section>`;
+  }
+  return `<section class="panel">${head}<div class="body">
     ${data.friends.map(h => {
       const r = ratingOf(h), mx = maxRatingOf(h);
       return `<a class="frow" href="#todo/${esc(h)}">
@@ -470,6 +481,161 @@ function followedPanel() {
         </span></a>`;
     }).join('')}</div></section>`;
 }
+/* ---------- the wheel ---------- */
+/* A list that outgrows its panel is laid out around a ring instead of scrolling. The items sit on
+   one or more concentric rings, stay upright, and the wheel turns slowly on its own. Nothing is
+   dragged: touching it stops the turn, and it starts again a moment after you let go. */
+function wheelHTML(kind, items) {
+  const slots = items.map(it => {
+    const pill = kind === 'tags'
+      ? `<span class="wpill wtag" title="${esc(it.label)}: ${it.num} solved">`
+        + `<span class="wname">${esc(it.label)}</span><i class="wbar"><b style="width:${Math.max(6, Math.round((it.share || 0) * 100))}%"></b></i></span>`
+      : `<a class="wpill wwho" href="#todo/${esc(it.handle)}" title="${esc(it.handle)} · ${esc(rankOf(it.rating))}${it.rating ? ' ' + it.rating : ''}${it.max ? ' · max ' + it.max : ''} · ${it.solved} solved, ${it.failed} failed">`
+        + `<b>${esc(it.handle)}</b><i class="${tint(it.rating)}">${it.rating || '—'}</i></a>`;
+    return `<div class="wslot"><div class="wup">${pill}</div></div>`;
+  }).join('');
+  const label = kind === 'tags' ? 'tags' : 'people';
+  return `<div class="wheel" data-wheel="${kind}" data-label="${label}" style="--dur:${kind === 'tags' ? 95 : 80}s">`
+    + `<div class="whub" hidden><b>${items.length}</b><span>${label}</span></div><div class="wring">${slots}</div></div>`;
+}
+/* the ring is an ellipse, so it uses the whole panel width and still reads as a circle */
+function ellipseTable(A, B) {
+  const N = 480, pts = [], cum = [0];
+  for (let i = 0; i <= N; i++) {
+    const t = (i / N) * Math.PI * 2;
+    pts.push([A * Math.sin(t), -B * Math.cos(t)]);
+    if (i) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  }
+  return { pts, cum, total: cum[N] };
+}
+function pointAt(tab, s) {
+  const { pts, cum, total } = tab;
+  s = Math.max(0, Math.min(total - 0.001, s));
+  let lo = 0, hi = cum.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= s) lo = m; else hi = m; }
+  const f = (s - cum[lo]) / Math.max(1e-6, cum[lo + 1] - cum[lo]);
+  return [pts[lo][0] + (pts[lo + 1][0] - pts[lo][0]) * f, pts[lo][1] + (pts[lo + 1][1] - pts[lo][1]) * f];
+}
+/* one ring, its items spread evenly: the widest count that still leaves every pill clear */
+function ringFit(tab, sizes, from, want, done, ring) {
+  const phases = ring ? [0.5, 0, 0.25, 0.75, 0.125, 0.375, 0.625, 0.875]
+    : [0, 0.5, 0.25, 0.75, 0.125, 0.375, 0.625, 0.875];
+  for (let n = want; n >= 1; n--) {
+    for (const ph of phases) {
+      const slots = [];
+      let ok = true;
+      for (let i = 0; i < n && ok; i++) {
+        const p = pointAt(tab, ((i + ph) * tab.total) / n), it = sizes[from + i];
+        for (const d of done) {
+          if (Math.abs(p[0] - d.p[0]) < (it.w + d.it.w) / 2 + 4 && Math.abs(p[1] - d.p[1]) < (it.h + d.it.h) / 2 + 4) { ok = false; break; }
+        }
+        for (let j = 0; j < slots.length && ok; j++) {
+          const q = slots[j], o = sizes[from + j];
+          if (Math.abs(p[0] - q[0]) < (it.w + o.w) / 2 + 4 && Math.abs(p[1] - q[1]) < (it.h + o.h) / 2 + 4) ok = false;
+        }
+        if (ok) slots.push(p);
+      }
+      if (ok) return { n, slots };
+    }
+  }
+  return { n: 0, slots: [] };
+}
+/* ring after ring, keeping the order: the biggest tags land on the outer ring, first from the top */
+function ringPlace(sizes, W, H, maxRings) {
+  const n = sizes.length;
+  const maxW = Math.max(...sizes.map(s => s.w)), maxH = Math.max(...sizes.map(s => s.h));
+  const A0 = W / 2 - maxW / 2 - 3, B0 = H / 2 - maxH / 2 - 3, gapA = maxW + 8, gapB = maxH + 8;
+  const pos = sizes.map(() => null), done = [];
+  let k = 0, rings = 0;
+  for (let r = 0; r < maxRings && k < n; r++) {
+    const A = A0 - r * gapA, B = B0 - r * gapB;
+    if (A < 58 || B < 46) break;
+    const fit = ringFit(ellipseTable(A, B), sizes, k, n - k, done, r);
+    if (!fit.n) break;
+    fit.slots.forEach((p, i) => { pos[k + i] = p; done.push({ p, it: sizes[k + i] }); });
+    k += fit.n; rings = r + 1;
+  }
+  return { pos, placed: k, rings };
+}
+function planWheel(el, forceH) {
+  const pills = [...el.querySelectorAll('.wpill')];
+  if (!pills.length) return null;
+  const W = Math.max(200, el.clientWidth || 300);
+  const steps = [[300, 1], [330, 2], [360, 2], [390, 2], [420, 2], [450, 3], [480, 3], [520, 3], [560, 3], [620, 3]];
+  for (const scale of [1, 0.93, 0.86, 0.79, 0.72]) {
+    el.style.setProperty('--pscale', scale);
+    const sizes = pills.map(p => { const r = p.getBoundingClientRect(); return { w: r.width || 60, h: r.height || 24 }; });
+    for (const [H, rings] of steps) {
+      if (forceH && H !== forceH) continue;
+      const plan = ringPlace(sizes, W, H, rings);
+      if (plan.placed === sizes.length) return { H, pos: plan.pos, rings: plan.rings, sizes };
+    }
+    if (forceH) break;
+  }
+  return null;
+}
+function applyWheel(el, plan) {
+  if (!plan) { el.classList.add('flat'); el.style.height = 'auto'; return; }
+  el.classList.remove('flat');
+  el.style.height = plan.H + 'px';
+  [...el.querySelectorAll('.wslot')].forEach((slot, i) => {
+    slot.style.setProperty('--x', plan.pos[i][0].toFixed(1) + 'px');
+    slot.style.setProperty('--y', plan.pos[i][1].toFixed(1) + 'px');
+  });
+  const W = Math.max(200, el.clientWidth || 300);
+  const maxW = Math.max(...plan.sizes.map(s => s.w)), maxH = Math.max(...plan.sizes.map(s => s.h));
+  const A0 = W / 2 - maxW / 2 - 3, B0 = plan.H / 2 - maxH / 2 - 3, gapA = maxW + 8, gapB = maxH + 8;
+  for (const g of el.querySelectorAll('.wguide')) g.remove();
+  let inner = null;
+  for (let r = 0; r < plan.rings; r++) {
+    const g = document.createElement('i');
+    g.className = 'wguide';
+    g.style.width = (2 * (A0 - r * gapA)) + 'px';
+    g.style.height = (2 * (B0 - r * gapB)) + 'px';
+    el.insertBefore(g, el.firstChild);
+    inner = [A0 - r * gapA, B0 - r * gapB];
+  }
+  const hub = el.querySelector('.whub');
+  if (hub) {
+    const size = inner ? Math.min(2 * (Math.min(inner[0], inner[1]) - maxH - 6), 116) : 0;
+    hub.hidden = size < 44;
+    if (size >= 44) hub.style.width = hub.style.height = size.toFixed(0) + 'px';
+  }
+}
+/* both wheels in the row end up the same size, so the pair looks deliberate */
+function startWheels() {
+  const els = [...document.querySelectorAll('.wheel')];
+  const plans = els.map(el => planWheel(el));
+  const tall = Math.max(0, ...plans.filter(Boolean).map(p => p.H));
+  els.forEach((el, i) => {
+    let plan = plans[i];
+    if (plan && tall > plan.H) plan = planWheel(el, tall) || plan;
+    applyWheel(el, plan);
+    wireWheel(el);
+  });
+}
+/* both wheels in the row end up the same size, so the pair looks deliberate */
+function startWheels() {
+  for (const el of document.querySelectorAll('.wheel')) { applyWheel(el, planWheel(el)); wireWheel(el); }
+}
+/* it stops while you are on it, and picks the turn up again a moment after you leave */
+function wireWheel(el) {
+  let idle = 0;
+  const stop = () => { clearTimeout(idle); el.classList.add('paused'); };
+  const go = () => { clearTimeout(idle); idle = setTimeout(() => el.classList.remove('paused'), 1400); };
+  el.addEventListener('pointerenter', stop);
+  el.addEventListener('pointerleave', go);
+  el.addEventListener('pointerdown', stop);
+  el.addEventListener('pointerup', go);
+  el.addEventListener('pointercancel', go);
+  el.addEventListener('focusin', stop);
+  el.addEventListener('focusout', go);
+}
+let wheelResize = 0;
+addEventListener('resize', () => {
+  clearTimeout(wheelResize);
+  wheelResize = setTimeout(startWheels, 150);
+});
 function missedPanel() {
   const list = missed(), show = list.slice(0, 8), r = ratingOf(data.me);
   const head = `<section class="panel"><h2>They failed, you haven't tried <span>${r ? 'at your level' : 'all ratings'}</span></h2><div class="body">`;
@@ -889,6 +1055,7 @@ function render(force) {
         : page === 'followed' ? followedPage() : page === 'notes' ? notesPage() : dashboard();
   $('view').innerHTML = (error ? `<div class="banner">${esc(error)}</div>` : '') + body;
   $('nextup') ? startNextUp() : stopNextUp();
+  startWheels();
   renderTodoList();
   renderGeneralList();
   if (todo === null && $('genlist')) fillGeneral();
