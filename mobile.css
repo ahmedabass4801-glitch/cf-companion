@@ -1,0 +1,155 @@
+/* Codeforces Companion - the phone layout.
+   Loaded after style.css by mobile.html. It changes layout and touch targets only:
+   no data, no behaviour, and the desktop page keeps its own stylesheet. */
+
+:root{ --navh:58px; --edge:.9rem; }
+
+html{ -webkit-text-size-adjust:100%; }
+[hidden]{display:none !important;}
+body{
+  font-size:15.5px;
+  overflow-x:clip;
+  padding-bottom:calc(var(--navh) + env(safe-area-inset-bottom) + 1rem);
+}
+.wrap{ max-width:none; padding:0 var(--edge) 1rem; }
+
+/* ---------- header: compact, and it stays at the top ---------- */
+.top{
+  position:sticky; top:0; z-index:30;
+  margin:0 calc(-1 * var(--edge));
+  padding:calc(.5rem + env(safe-area-inset-top)) var(--edge) .5rem;
+  background:rgba(18,21,26,.95);
+  -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--line);
+}
+.avatar{width:34px;height:34px;flex:0 0 34px;font-size:.8rem}
+.who h1{font-size:.98rem;gap:.35rem}
+.who p{font-size:.72rem;line-height:1.3;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.chip{font-size:.66rem;padding:.05rem .4rem}
+.streak{padding:.2rem .45rem;border-radius:9px}
+.streak b{font-size:.85rem}
+.streak span{font-size:.55rem}
+
+/* ---------- the bottom bar: five tabs within reach of a thumb ---------- */
+nav#nav{
+  position:fixed; left:0; right:0; bottom:0; z-index:40;
+  display:flex; align-items:stretch; gap:.1rem;
+  margin:0; padding:.3rem .35rem calc(.3rem + env(safe-area-inset-bottom));
+  background:#151a21; border-top:1px solid var(--line); border-bottom:0;
+  box-shadow:0 -10px 30px rgba(0,0,0,.45);
+  overflow:visible;
+}
+nav#nav a{
+  flex:1 1 0; min-width:0; min-height:46px;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
+  padding:.3rem .1rem; border-radius:12px;
+  font-size:.62rem; line-height:1.15; letter-spacing:.01em;
+  color:var(--muted); background:transparent; box-shadow:none;
+  white-space:nowrap; overflow:hidden;
+}
+nav#nav a svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.7;
+  stroke-linecap:round;stroke-linejoin:round;opacity:.85}
+nav#nav a .nl{display:inline-flex;align-items:center;gap:.2rem;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+nav#nav a.on{color:var(--accent);background:rgba(91,140,255,.1)}
+nav#nav a.on svg{opacity:1}
+nav#nav a .n{font-size:.58rem;font-weight:700;line-height:1.4;padding:0 .3rem;min-width:1.05em;
+  border-radius:99px;background:var(--accent);color:#fff;font-variant-numeric:tabular-nums}
+nav#nav a .n:empty{display:none}
+nav#nav a[hidden]{display:none}
+
+/* ---------- one column ---------- */
+.hero{grid-template-columns:1fr 1fr; gap:.6rem; margin:.85rem 0 .6rem}
+.hero .card.lead{grid-column:1 / -1}
+.card{padding:.85rem;border-radius:16px}
+.card.lead{padding:1rem}
+.lead .ptitle{font-size:1.12rem;min-height:0}
+.lead .go{width:100%;justify-content:center;padding:.7rem .8rem;font-size:.92rem;border-radius:11px}
+.alt{padding:.3rem 0;font-size:.8rem}
+.tile .big{font-size:1.75rem}
+.tile .sub{font-size:.72rem}
+.weeklab{font-size:.58rem}
+.grid{grid-template-columns:1fr; gap:.6rem}
+.panel{padding:.85rem;border-radius:16px;margin-bottom:.6rem}
+h1{font-size:1.2rem;margin:.5rem 0 .7rem}
+h2{font-size:.98rem}
+.panel h2{font-size:.68rem}
+.panel .body{margin-top:.6rem}
+
+/* the activity grid keeps all 16 weeks on screen */
+.heat{gap:3px}
+.hcol{gap:3px}
+.actstats{gap:1rem}
+
+/* a followed person's solved row: the row keeps the full width, the solution control
+   sits on the tags line at the right, so the problem name is not squeezed */
+.rowline{display:block;position:relative;padding-right:0}
+.rowline .pitem{padding-right:.8rem}
+.rowline .pitem .ptags{padding-right:5.4rem}
+.rowline .solcell{position:absolute;right:.5rem;bottom:.5rem;padding:0}
+.rowline .solsep{display:none}
+.solbtn{font-size:.66rem;padding:.28rem .55rem;border-radius:8px;min-height:0;line-height:1.25}
+.gline{padding-right:.5rem}
+.gdel{min-height:0;padding:.35rem .6rem}
+
+/* ---------- lists and rows: thumb-sized, nothing sideways ---------- */
+.pitem{padding:.62rem .8rem;gap:.55rem}
+.pitem .pname{font-size:.88rem}
+.prow,.rrow{padding:.5rem 0}
+.frow{padding:.65rem 0}
+.frow.wide{grid-template-columns:minmax(0,1fr) auto;row-gap:.4rem}
+.frow.wide .fstats{grid-column:1 / -1;justify-content:flex-start;gap:1.2rem}
+.frow.wide .fnum{justify-items:start}
+.frow.wide button{grid-area:1/2;justify-self:end;align-self:start;font-size:.8rem;padding:.4rem .7rem;min-height:36px}
+.fchips{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:.05rem 0 .55rem;scrollbar-width:none;
+  -webkit-overflow-scrolling:touch;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 20px),transparent);
+  mask-image:linear-gradient(90deg,#000 calc(100% - 20px),transparent)}
+.fchips::-webkit-scrollbar{display:none}
+.fchip{flex:0 0 auto}
+.fchip{padding:.34rem .65rem;font-size:.8rem}
+.people{gap:.45rem}
+.people a{padding:.45rem .75rem}
+.seg{width:100%;justify-content:stretch}
+.seg a,.seg button{flex:1 1 auto;justify-content:center;padding:.5rem .6rem}
+.tabs a{padding:.55rem .7rem}
+.mlist{margin-bottom:.6rem}
+.mhead{padding:.6rem .8rem}
+.months-more,.more-btn{padding:.8rem}
+.emptybox{padding:1.3rem 1rem}
+.gline{padding-right:.5rem}
+.solbtn{font-size:.66rem;padding:.24rem .45rem}
+.solist{padding:.1rem .7rem .6rem}
+.note{padding:.85rem .8rem}
+.notehead{flex-wrap:wrap}
+.notehead b{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.3}
+.noteacts button{padding:.55rem .8rem;font-size:.84rem}
+.timeline li{padding:.45rem 0}
+
+/* ---------- forms: full width, 16px so the keyboard does not zoom ---------- */
+.filters{gap:.5rem}
+.filters input,.filters select,label input,label select{font-size:16px;padding:.6rem .75rem;min-width:0}
+.filters button{padding:.6rem 1rem}
+input,select{font-size:16px}
+button{padding:.6rem 1rem;min-height:42px;border-radius:10px}
+.filter-toggle{width:100%;margin-bottom:.6rem}
+#filter{display:none}
+#filter.open{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.5rem}
+#filter.open input[name="find"],#filter.open select,#filter.open button{grid-column:1 / -1}
+
+form#add{display:grid;grid-template-columns:1fr;gap:.5rem}
+form#add button{width:100%}
+
+/* ---------- the small stuff ---------- */
+#toast{bottom:calc(var(--navh) + env(safe-area-inset-bottom) + .8rem);left:var(--edge);right:var(--edge);max-width:none}
+.banner{font-size:.85rem}
+/* the search-engine block is not part of the app */
+.about{display:none}
+.foot{margin-top:1rem;font-size:.7rem;gap:.5rem}
+.footlinks{gap:.8rem}
+dialog{width:min(92vw,480px)}
+
+@media (min-width:600px){
+  .wrap{max-width:620px;margin:0 auto}
+  nav#nav{max-width:620px;margin:0 auto;left:0;right:0}
+  .hero{grid-template-columns:1.3fr 1fr 1fr}
+  .hero .card.lead{grid-column:auto}
+}

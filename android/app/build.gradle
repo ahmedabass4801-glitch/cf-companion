@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application'
+}
+
+/* The phone page and the app it runs on are the same files the site is built from:
+   mobile.html, mobile.css, mobile.js and the app.js/style.css/icon.png they load.
+   They are copied into the APK's assets at build time, so the app is never a fork of the site. */
+def siteDir = rootProject.projectDir.parentFile
+def staged = layout.buildDirectory.dir('staged-assets')
+
+tasks.register('stageWeb', Sync) {
+    from(siteDir) {
+        include 'mobile.html', 'mobile.css', 'mobile.js', 'app.js', 'style.css', 'icon.png'
+    }
+    into(staged.map { it.dir('www') })
+}
+
+tasks.configureEach { t ->
+    if (t.name.startsWith('merge') && t.name.endsWith('Assets')) t.dependsOn('stageWeb')
+}
+
+android {
+    namespace 'com.ahmedabass.cfcompanion'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.ahmedabass.cfcompanion'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs += [staged.get().asFile]
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

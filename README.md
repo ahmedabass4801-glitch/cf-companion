@@ -32,6 +32,16 @@ There is no server and no account. Everything stays on your own device.
 - Phones and browsers without the file picker: the same data is kept in the browser's own storage.
 - Clearing browser data removes that copy; a JSON file you saved is untouched, reopen it with "Open my existing file".
 
+## The Android app
+
+The phone build is the same page, bundled inside an APK: `mobile.html` is the phone layout (bottom bar, one column, no sideways scrolling), `mobile.css` is the layout itself, and `mobile.js` only adds the bar's icons and short labels. Every list, filter and action is still `app.js`.
+
+`android/` is a WebView shell around those files. The build copies `mobile.html`, `mobile.css`, `mobile.js`, `app.js`, `style.css` and `icon.png` into the APK's assets, so the app is never a fork of the site: a change to the site's code reaches the app on the next build. It serves them from `https://appassets.androidplatform.net/` so the phone's browser engine keeps the app's data between launches, and it opens with no network at all.
+
+Download: https://github.com/ahmedabass4801-glitch/cf-companion/releases/latest
+
+That is a debug build, signed with the Android debug key, so the phone asks once to allow installing from this source. Build it yourself with `gradle -p android assembleDebug` (JDK 17 and the Android SDK, platform 34).
+
 ## Running it
 
 Hosted at https://ahmedabass4801-glitch.github.io/cf-companion/

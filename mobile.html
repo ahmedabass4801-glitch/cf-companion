@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Codeforces Companion</title>
+<meta name="theme-color" content="#12151a">
+<meta name="robots" content="noindex, follow">
+<meta name="description" content="An upsolve list for Codeforces: the problems you submitted and never solved, with rating and tags, plus the solved history of any handle you follow.">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<!-- Bump the ?v= on all three tags below on every deploy so a cached copy can never win. -->
+<link rel="stylesheet" href="style.css?v=20270102a">
+<link rel="stylesheet" href="mobile.css?v=20270102a">
+</head>
+<body>
+<div class="wrap">
+    <header class="top">
+        <div class="avatar" id="avatar">CF</div>
+        <div class="who">
+            <h1><span id="who-handle">Codeforces Companion</span> <span class="chip" id="who-chip" hidden></span></h1>
+            <p id="who-meta">Your problems, your TODO, your friends’ progress.</p>
+        </div>
+        <div class="topside">
+            <div class="streak" id="who-streak" hidden><b id="streak-num">0</b><span>day streak</span></div>
+        </div>
+    </header>
+    <nav id="nav">
+        <a href="#dashboard" data-nav="dashboard">Dashboard</a>
+        <a href="#todo/me" data-nav="todo">TODO lists</a>
+        <a href="#solved" data-nav="solved">Solved history</a>
+        <a href="#followed" data-nav="followed">Followed</a>
+        <a href="#notes" data-nav="notes" id="nav-notes" hidden>Notifications <b class="n" id="nav-notes-n"></b></a>
+    </nav>
+    <main id="view"></main>
+    <footer class="foot">
+        <span>Codeforces Companion · Made by Ahmad Abass</span>
+        <span class="footlinks">
+            <a href="https://codeforces.com/profile/3bsoo" target="_blank" rel="noopener noreferrer">3bsoo on Codeforces</a>
+            <a href="https://github.com/ahmedabass4801-glitch/cf-companion" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </span>
+    </footer>
+</div>
+<script src="app.js?v=20270102a"></script>
+<script src="mobile.js?v=20270102a"></script>
+</body>
+</html>
