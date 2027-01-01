@@ -36,7 +36,7 @@ There is no server and no account. Everything stays on your own device.
 
 The phone build is the same page, bundled inside an APK: `mobile.html` is the phone layout (bottom bar, one column, no sideways scrolling), `mobile.css` is the layout itself, and `mobile.js` only adds the bar's icons and short labels. Every list, filter and action is still `app.js`.
 
-`android/` is a WebView shell around those files. The build copies `mobile.html`, `mobile.css`, `mobile.js`, `app.js`, `style.css` and `icon.png` into the APK's assets, so the app is never a fork of the site: a change to the site's code reaches the app on the next build. It serves them from `https://appassets.androidplatform.net/` so the phone's browser engine keeps the app's data between launches, and it opens with no network at all.
+`android/` is a WebView shell around those files. The build copies `mobile.html`, `mobile.css`, `mobile.js`, `app.js`, `style.css` and `icon.png` into the APK's assets, so the app is never a fork of the site: a change to the site's code reaches the app on the next build. It serves them from `https://appassets.androidplatform.net/` so the phone's browser engine keeps the app's data between launches, and it opens with no network at all. There is no file to pick on a phone: `mobile-storage.js` removes the file pickers and keeps the data in the app's own store (IndexedDB, falling back to localStorage), so the app opens straight into it.
 
 Download: https://github.com/ahmedabass4801-glitch/cf-companion/releases/latest
 
