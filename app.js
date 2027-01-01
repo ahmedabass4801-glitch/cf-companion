@@ -310,17 +310,31 @@ function bandProgress(rating) {
   return { b, solved, touched };
 }
 function missed() {
-  const meS = mine().s, meF = mine().f, r = ratingOf(data.me), seen = new Map();
+  const meS = mine().s, meF = mine().f, seen = new Map();
   for (const h of data.friends) {
     for (const [k, [name, rating, tags]] of Object.entries(user(h).f)) {
       if (meS[k] || meF[k]) continue;                       // you solved it or already tried it
-      if (!rating) continue;                                // no rating to compare against
-      if (r && Math.abs(rating - r) > 200) continue;         // at your level
       const e = seen.get(k) || { k, name, rating, tags, by: [] };
       e.by.push(h); seen.set(k, e);
     }
   }
-  return [...seen.values()].sort((a, b) => (a.rating || 1e9) - (b.rating || 1e9) || b.by.length - a.by.length);
+  return [...seen.values()];
+}
+/* the whole missed set cycles, in a random order rather than grouped by rating;
+   the order is held for a given set so a re-render does not reshuffle under the reader */
+let missedOrder = { sig: '', list: [] };
+function missedShuffled() {
+  const list = missed();
+  const sig = list.length + '|' + list.map(p => p.k).sort().join(',');
+  if (sig !== missedOrder.sig) {
+    const copy = list.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    missedOrder = { sig, list: copy };
+  }
+  return missedOrder.list;
 }
 const mine = () => user(data.me);
 
@@ -506,13 +520,12 @@ function startLoops() {
 let loopResize = 0;
 addEventListener('resize', () => { clearTimeout(loopResize); loopResize = setTimeout(startLoops, 150); });
 function missedPanel() {
-  const list = missed(), show = list.slice(0, 8), r = ratingOf(data.me);
-  const head = `<section class="panel"><h2>They failed, you haven't tried <span>${r ? 'at your level' : 'all ratings'}</span></h2><div class="body">`;
+  const list = missedShuffled();
+  const head = `<section class="panel"><h2>They failed, you haven't tried</h2><div class="body">`;
   if (!list.length) return head + `<p class="empty">Nothing here yet: every problem your friends failed is one you have tried.</p></div></section>`;
-  return head + loop(show.map(p => `<a class="prow" data-k="${esc(p.k)}" href="${url(p)}" target="_blank" rel="noopener"><i class="rating ${tint(p.rating)}">${p.rating || '—'}</i>
+  return head + loop(list.map(p => `<a class="prow" data-k="${esc(p.k)}" href="${url(p)}" target="_blank" rel="noopener"><i class="rating ${tint(p.rating)}">${p.rating || '—'}</i>
     <span class="pname">${esc(p.k.replace('/', '') + ' ' + p.name)}</span>
-    <span class="pwho">failed by ${esc(p.by.join(', '))}</span></a>`).join('')
-    + (list.length > show.length ? `<p class="empty">${list.length - show.length} more in the same range.</p>` : ''))
+    <span class="pwho">failed by ${esc(p.by.join(', '))}</span></a>`).join(''))
     + `</div></section>`;
 }
 function recentPanel() {
