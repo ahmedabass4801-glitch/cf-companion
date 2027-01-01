@@ -489,9 +489,10 @@ function wheelHTML(kind, items) {
   const slots = items.map(it => {
     const pill = kind === 'tags'
       ? `<span class="wpill wtag" title="${esc(it.label)}: ${it.num} solved">`
-        + `<span class="wname">${esc(it.label)}</span><i class="wbar"><b style="width:${Math.max(6, Math.round((it.share || 0) * 100))}%"></b></i></span>`
-      : `<a class="wpill wwho" href="#todo/${esc(it.handle)}" title="${esc(it.handle)} · ${esc(rankOf(it.rating))}${it.rating ? ' ' + it.rating : ''}${it.max ? ' · max ' + it.max : ''} · ${it.solved} solved, ${it.failed} failed">`
-        + `<b>${esc(it.handle)}</b><i class="${tint(it.rating)}">${it.rating || '—'}</i></a>`;
+        + `<span class="wname">${esc(it.label)}</span><i class="wnum">${it.num}</i></span>`
+      : `<a class="wpill wwho" href="#todo/${esc(it.handle)}" title="${esc(it.handle)} · ${esc(rankOf(it.rating))}${it.max ? ' · max ' + it.max : ''}">`
+        + `<span class="wtop"><b>${esc(it.handle)}</b><i class="${tint(it.rating)}">${it.rating ? it.rating : 'unrated'}</i></span>`
+        + `<span class="wcounts"><span><i>${it.solved}</i> solved</span><u>·</u><span><i>${it.failed}</i> failed</span></span></a>`;
     return `<div class="wslot"><div class="wup">${pill}</div></div>`;
   }).join('');
   const label = kind === 'tags' ? 'tags' : 'people';
@@ -544,7 +545,8 @@ function ringFit(tab, sizes, from, want, done, ring) {
 function ringPlace(sizes, W, H, maxRings) {
   const n = sizes.length;
   const maxW = Math.max(...sizes.map(s => s.w)), maxH = Math.max(...sizes.map(s => s.h));
-  const A0 = W / 2 - maxW / 2 - 3, B0 = H / 2 - maxH / 2 - 3, gapA = maxW + 8, gapB = maxH + 8;
+  const A0 = W / 2 - maxW / 2 - 3, B0 = H / 2 - maxH / 2 - 3;
+  const gapA = Math.min(maxW + 8, Math.max(46, A0 * 0.5)), gapB = Math.min(maxH + 8, Math.max(30, B0 * 0.28));
   const pos = sizes.map(() => null), done = [];
   let k = 0, rings = 0;
   for (let r = 0; r < maxRings && k < n; r++) {
@@ -557,11 +559,21 @@ function ringPlace(sizes, W, H, maxRings) {
   }
   return { pos, placed: k, rings };
 }
+/* the count stays on the pill unless keeping it would clip the tag's own name */
+function fitCounts(el) {
+  for (const pill of el.querySelectorAll('.wtag')) {
+    const name = pill.querySelector('.wname'), num = pill.querySelector('.wnum');
+    if (!name || !num) continue;
+    num.style.display = '';
+    if (name.scrollWidth > name.clientWidth + 1) num.style.display = 'none';
+  }
+}
 function planWheel(el, forceH) {
+  fitCounts(el);
   const pills = [...el.querySelectorAll('.wpill')];
   if (!pills.length) return null;
   const W = Math.max(200, el.clientWidth || 300);
-  const steps = [[300, 1], [330, 2], [360, 2], [390, 2], [420, 2], [450, 3], [480, 3], [520, 3], [560, 3], [620, 3]];
+  const steps = [[300, 1], [330, 2], [360, 2], [390, 2], [420, 2], [450, 3], [480, 3], [520, 3], [560, 3], [620, 3], [680, 3]];
   for (const scale of [1, 0.93, 0.86, 0.79, 0.72]) {
     el.style.setProperty('--pscale', scale);
     const sizes = pills.map(p => { const r = p.getBoundingClientRect(); return { w: r.width || 60, h: r.height || 24 }; });
@@ -584,7 +596,8 @@ function applyWheel(el, plan) {
   });
   const W = Math.max(200, el.clientWidth || 300);
   const maxW = Math.max(...plan.sizes.map(s => s.w)), maxH = Math.max(...plan.sizes.map(s => s.h));
-  const A0 = W / 2 - maxW / 2 - 3, B0 = plan.H / 2 - maxH / 2 - 3, gapA = maxW + 8, gapB = maxH + 8;
+  const A0 = W / 2 - maxW / 2 - 3, B0 = plan.H / 2 - maxH / 2 - 3;
+  const gapA = Math.min(maxW + 8, Math.max(46, A0 * 0.5)), gapB = Math.min(maxH + 8, Math.max(30, B0 * 0.28));
   for (const g of el.querySelectorAll('.wguide')) g.remove();
   let inner = null;
   for (let r = 0; r < plan.rings; r++) {
@@ -597,7 +610,7 @@ function applyWheel(el, plan) {
   }
   const hub = el.querySelector('.whub');
   if (hub) {
-    const size = inner ? Math.min(2 * (Math.min(inner[0], inner[1]) - maxH - 6), 116) : 0;
+    const size = inner ? Math.min(2 * Math.min(inner[0] - maxW / 2, inner[1] - maxH / 2) - 12, 116) : 0;
     hub.hidden = size < 44;
     if (size >= 44) hub.style.width = hub.style.height = size.toFixed(0) + 'px';
   }
